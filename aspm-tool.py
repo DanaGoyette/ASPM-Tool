@@ -41,12 +41,12 @@ def parse_pci_address(addr):
 			return '0000', addr
 		root = parts[0]
 		leaf = parts[-1]
-		if re.fullmatch(rf"{HEX}{{4}}:{HEX}{{2}}:{HEX}{{2}}\.{HEX}", root):
+		if re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.{HEX}", root):
 			domain, _ = root.split(':', 1)
 			return domain.lower(), leaf
 		return '0000', leaf
 	else:
-		if re.fullmatch(rf"{HEX}{{4}}:{HEX}{{2}}:{HEX}{{2}}\.{HEX}", addr):
+		if re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.{HEX}", addr):
 			domain, rest = addr.split(':', 1)
 			return domain.lower(), rest
 		if re.fullmatch(rf"{HEX}{{2}}:{HEX}{{2}}\.{HEX}", addr):
@@ -210,12 +210,11 @@ def identify_devices():
 	
 	output, errs = p.communicate()
 	for line in output.decode().splitlines():
-		parts = line.split(' ')
-		if not parts:
+		[path, description] = line.split(' ', 1)
+		if not path:
 			continue
-		path = parts[0]
 		(domain, addr) = parse_pci_address(path)
-		new_device = Device(domain=domain, addr=addr, path=path, name=' '.join(parts[1:]))
+		new_device = Device(domain=domain, addr=addr, path=path, name=description)
 		new_device = read_capability(new_device)
 		dev_list.append(new_device)
 	return dev_list
