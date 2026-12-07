@@ -220,6 +220,39 @@ def identify_devices():
 	return dev_list
 
 
+def identify_device(address):
+	# Query only the requested device instead of enumerating every PCI device.
+	(domain, addr) = parse_pci_address(address)
+	if re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.{HEX}", addr):
+		domain, addr = addr.split(':', 1)
+	selector = f"{domain}:{addr}"
+	p = subprocess.Popen([
+			"lspci",
+			"-D",
+			"-PP",
+			"-s",
+			selector
+		], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	output, errs = p.communicate()
+	for line in output.decode().splitlines():
+		parts = line.split(' ', 1)
+		if len(parts) != 2:
+			continue
+		path, description = parts
+		device_domain, device_addr = parse_pci_address(path)
+		if re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.{HEX}", device_addr):
+			device_domain, device_addr = device_addr.split(':', 1)
+		if device_domain.lower() != domain.lower() or device_addr.lower() != addr.lower():
+			continue
+		device = Device(
+			domain=device_domain,
+			addr=device_addr,
+			path=path,
+			name=description)
+		return read_capability(device)
+	return None
+
+
 def main():
 	parser = argparse.ArgumentParser(
 		description=help_des,
@@ -246,18 +279,16 @@ def main():
 	else:
 		log.basicConfig(format="%(message)s")
 	
-	# Get the details of all devices on the system
-	dev_list = identify_devices()
-	
-	# Device specified, reduce list to single device matching that address
 	if args.device:
-		(domain, addr) = parse_pci_address(args.device)
-		selected_device = next((dev for dev in dev_list if dev.addr == addr and dev.domain == domain), None)
+		selected_device = identify_device(args.device)
 		if selected_device:
 			dev_list = [selected_device]
 		else:
 			print(f"No device found with address: {args.device}")
 			exit()
+	else:
+		# Get the details of all devices on the system only when listing or setting all.
+		dev_list = identify_devices()
 	
 	# Command to set the ASPM bits
 	if args.set:
