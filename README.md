@@ -37,6 +37,30 @@ examples:
 	aspm-tool.py -d 00:08.1 -s disable
 ```
 
+#### PCI tree
+`pcitree.py` prints the PCI hierarchy from `lspci` output. With no options, it
+shows the device tree and each device's kernel driver when available. Use `-v`
+to include IOMMU group numbers, or `-vv` to also include link speed/width and
+ASPM capability and enabled-state details.
+
+```
+./pcitree.py
+./pcitree.py -v
+./pcitree.py -vv
+```
+
+Use `--upstream` to show a device and its parents, or `--downstream` to show a
+device and its children. The selected device address may omit the PCI domain;
+if that address occurs in multiple domains, specify the domain explicitly.
+Filtered output includes the selected device and is shown without tree
+branch-drawing characters. Entries with a `Bus: primary=` line use `┬` in the
+full tree to identify a downstream port, even when no device is connected.
+
+```
+./pcitree.py --upstream 01:00.0
+./pcitree.py --downstream 0000:00:01.0
+```
+
 # ASPM
 
 `aspm.py` is a re-implementation of the `enable_aspm.sh` script originally written by Luis R. Rodriguez.
