@@ -219,19 +219,20 @@ def render_tree(
     verbosity: int = 0,
     omit_root_line_drawing: bool = False,
 ) -> str:
-    domains: dict[str, list[Device]] = defaultdict(list)
+    devices_by_domain: dict[int, list[Device]] = defaultdict(list)
     for device in devices:
-        domains[device.domain].append(device)
+        devices_by_domain[int(device.domain, 16)].append(device)
 
     output = []
-    for domain in sorted(domains, key=lambda value: int(value, 16)):
+    for domain_id in sorted(devices_by_domain):
+        domain_devices = devices_by_domain[domain_id]
         if output:
             output.append("")
-        output.append(f"[{domain}]")
+        output.append(f"[{domain_id:04x}]")
 
-        by_path = {device.path: device for device in domains[domain]}
+        by_path = {device.path: device for device in domain_devices}
         children: dict[tuple[str, ...] | None, list[Device]] = defaultdict(list)
-        for device in domains[domain]:
+        for device in domain_devices:
             parent = device.path[:-1]
             children[parent if parent in by_path else None].append(device)
 
@@ -276,15 +277,17 @@ def render_tree(
                             output.append(f"{detail_prefix}{detail}")
                 append_branch(device.path, child_prefix)
                 if parent is None and not last:
+                    # If either device may have subordinate buses or devices,
+                    # add an extra line for visual separation.
                     next_device = siblings[index + 1]
-                    has_next_children = bool(children[next_device.path])
+                    next_has_children = bool(children[next_device.path])
                     if (
-                        has_children or has_next_children
-                        or device.has_bus_info or next_device.has_bus_info
+                        has_children or
+                        next_has_children or
+                        device.has_bus_info or
+                        next_device.has_bus_info
                     ):
-                        output.append(
-                            "│" if not omit_root_line_drawing else ""
-                        )
+                        output.append("" if omit_line_drawing else "│")
 
         append_branch(None, "", omit_line_drawing=omit_root_line_drawing)
 
