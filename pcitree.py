@@ -243,7 +243,7 @@ def render_tree(
             siblings = sorted(children[parent], key=lambda device: device.address)
             for index, device in enumerate(siblings):
                 last = index == len(siblings) - 1
-                child_prefix = prefix + (" " if last else "│")
+                child_prefix = prefix + (" " if last else "│") + " "
                 has_children = bool(children[device.path])
                 if omit_line_drawing:
                     output.append(f"{device.address} {device.description}")
@@ -253,6 +253,7 @@ def render_tree(
                     branch = "└" if last else "├"
                     output.append(
                         f"{prefix}{branch}"
+                        "─"
                         f"{'┬' if has_children or device.has_bus_info else '─'}"
                         f"{device.address} {device.description}"
                     )
@@ -260,6 +261,7 @@ def render_tree(
                         prefix
                         + ("│" if not last else " ")
                         + ("│" if has_children else " ")
+                        + " "
                         + "   "
                     )
                 if device.driver is not None:

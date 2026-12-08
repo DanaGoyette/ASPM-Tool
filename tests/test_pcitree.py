@@ -62,11 +62,37 @@ class PciTreeTests(unittest.TestCase):
             )
         )
 
-        self.assertIn("├─00:01.0 PCI bridge", output)
-        self.assertIn("├┬00:02.0 PCI bridge", output)
-        self.assertIn("├┬00:03.0 CardBus bridge", output)
-        self.assertIn("├─00:04.0 Host bridge", output)
-        self.assertIn("└─00:05.0 Ethernet controller", output)
+        self.assertIn("├──00:01.0 PCI bridge", output)
+        self.assertIn("├─┬00:02.0 PCI bridge", output)
+        self.assertIn("├─┬00:03.0 CardBus bridge", output)
+        self.assertIn("├──00:04.0 Host bridge", output)
+        self.assertIn("└──00:05.0 Ethernet controller", output)
+
+    def test_tree_drawing_spacing_expands_at_each_level(self):
+        devices = parse_lspci_output(
+            """\
+0000:00:01.0 PCI bridge [0604]: Vendor [1234:0001]
+0000:00:01.0/01:00.0 PCI bridge [0604]: Vendor [1234:0002]
+0000:00:01.0/01:00.0/02:00.0 PCI bridge [0604]: Vendor [1234:0003]
+0000:00:01.0/01:00.0/02:00.0/03:00.0 PCI bridge [0604]: Vendor [1234:0004]
+0000:00:01.0/01:00.0/02:00.0/03:00.0/04:00.0 Ethernet controller [0200]: Vendor [1234:0005]
+0000:00:02.0 Ethernet controller [0200]: Vendor [1234:0006]
+""",
+            include_link_info=False,
+        )
+
+        self.assertEqual(
+            render_tree(devices).splitlines(),
+            [
+                "[0000]",
+                "├─┬00:01.0 PCI bridge [0604]: Vendor [1234:0001]",
+                "│ └─┬01:00.0 PCI bridge [0604]: Vendor [1234:0002]",
+                "│   └─┬02:00.0 PCI bridge [0604]: Vendor [1234:0003]",
+                "│     └─┬03:00.0 PCI bridge [0604]: Vendor [1234:0004]",
+                "│       └──04:00.0 Ethernet controller [0200]: Vendor [1234:0005]",
+                "└──00:02.0 Ethernet controller [0200]: Vendor [1234:0006]",
+            ],
+        )
 
     def test_multiple_domains_and_bus_paths(self):
         devices = parse_lspci_output(SAMPLE, include_link_info=False)
@@ -74,10 +100,10 @@ class PciTreeTests(unittest.TestCase):
 
         self.assertIn("[0000]", output)
         self.assertIn("[0001]", output)
-        self.assertIn("├┬00:01.0 PCI bridge", output)
-        self.assertIn("│└─01:00.0 Network controller", output)
-        self.assertIn("└─00:02.0 Ethernet controller", output)
-        self.assertIn("└─00:02.0 Host bridge", output)
+        self.assertIn("├─┬00:01.0 PCI bridge", output)
+        self.assertIn("│ └──01:00.0 Network controller", output)
+        self.assertIn("└──00:02.0 Ethernet controller", output)
+        self.assertIn("└──00:02.0 Host bridge", output)
         self.assertNotIn("prog-if", output)
         self.assertNotIn("0000:", output.split("[0000]", 1)[1])
         self.assertIn("IOMMU group: 12", output)
@@ -160,7 +186,7 @@ class PciTreeTests(unittest.TestCase):
         output = render_tree(selected, omit_root_line_drawing=True)
 
         self.assertRegex(output, r"(?m)^00:01\.0 PCI bridge")
-        self.assertRegex(output, r"(?m)^└─01:00\.0 Network controller")
+        self.assertRegex(output, r"(?m)^└──01:00\.0 Network controller")
         self.assertIn("00:01.0 PCI bridge", output)
         self.assertIn("01:00.0 Network controller", output)
         self.assertNotIn("00:02.0 Ethernet controller", output)
@@ -171,7 +197,7 @@ class PciTreeTests(unittest.TestCase):
         output = render_tree(selected, omit_root_line_drawing=True)
 
         self.assertRegex(output, r"(?m)^00:01\.0 PCI bridge")
-        self.assertRegex(output, r"(?m)^└─01:00\.0 Network controller")
+        self.assertRegex(output, r"(?m)^└──01:00\.0 Network controller")
         self.assertIn("00:01.0 PCI bridge", output)
         self.assertIn("01:00.0 Network controller", output)
         self.assertNotIn("00:02.0 Ethernet controller", output)
@@ -205,7 +231,7 @@ class PciTreeTests(unittest.TestCase):
 
         output = print_output.call_args.args[0]
         self.assertRegex(output, r"(?m)^00:01\.0 PCI bridge")
-        self.assertRegex(output, r"(?m)^└─01:00\.0 Network controller")
+        self.assertRegex(output, r"(?m)^└──01:00\.0 Network controller")
         self.assertIn("01:00.0 Network controller", output)
         self.assertNotIn("00:02.0 Ethernet controller", output)
 

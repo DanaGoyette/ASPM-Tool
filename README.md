@@ -53,8 +53,10 @@ Use `--upstream` to show a device and its parents, or `--downstream` to show a
 device and its children. The selected device address may omit the PCI domain;
 if that address occurs in multiple domains, specify the domain explicitly.
 Filtered output includes the selected device and is shown without tree
-branch-drawing characters. Entries with a `Bus: primary=` line use `┬` in the
-full tree to identify a downstream port, even when no device is connected.
+branch-drawing characters. Tree branches have an extra horizontal segment,
+with matching indentation at each deeper level. Entries with a `Bus: primary=`
+line use `┬` in the full tree to identify a downstream port, even when no
+device is connected.
 
 ```
 ./pcitree.py --upstream 01:00.0
