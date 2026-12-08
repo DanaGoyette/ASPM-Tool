@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -352,6 +353,12 @@ def main(argv: list[str] | None = None) -> int:
         help="show this device and its children (domain is optional)",
     )
     args = parser.parse_args(argv)
+
+    if args.verbose >= 2 and os.geteuid() != 0:
+        print(
+            "pcitree.py: Warning: Link and ASPM info won't be available unless run as root",
+            file=sys.stderr,
+        )
 
     try:
         result = subprocess.run(

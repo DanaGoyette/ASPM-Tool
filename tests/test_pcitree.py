@@ -1,4 +1,6 @@
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from unittest.mock import patch
 
 from pcitree import main, parse_lspci_output, render_tree, select_tree
@@ -139,6 +141,18 @@ class PciTreeTests(unittest.TestCase):
         output = print_output.call_args.args[0]
         self.assertIn("IOMMU group: 42", output)
         self.assertIn("Link: Gen4 x8", output)
+
+    def test_very_verbose_non_root_warns_about_link_and_aspm_info(self):
+        stderr = StringIO()
+        with (
+            patch("pcitree.os.geteuid", return_value=1000),
+            patch("pcitree.subprocess.run") as run,
+            redirect_stderr(stderr),
+        ):
+            run.return_value.stdout = SAMPLE
+            self.assertEqual(main(["-vv"]), 0)
+
+        self.assertIn("Link and ASPM info won't be available", stderr.getvalue())
 
     def test_upstream_selection_includes_parents_without_siblings(self):
         devices = parse_lspci_output(SAMPLE, include_link_info=False)
