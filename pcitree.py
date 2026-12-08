@@ -209,7 +209,11 @@ def parse_lspci_output(output: str, include_link_info: bool) -> list[Device]:
     return devices
 
 
-def render_tree(devices: list[Device], verbosity: int = 0) -> str:
+def render_tree(
+    devices: list[Device],
+    verbosity: int = 0,
+    omit_root_line_drawing: bool = False,
+) -> str:
     domains: dict[str, list[Device]] = defaultdict(list)
     for device in devices:
         domains[device.domain].append(device)
@@ -226,23 +230,32 @@ def render_tree(devices: list[Device], verbosity: int = 0) -> str:
             parent = device.path[:-1]
             children[parent if parent in by_path else None].append(device)
 
-        def append_branch(parent: tuple[str, ...] | None, prefix: str) -> None:
+        def append_branch(
+            parent: tuple[str, ...] | None,
+            prefix: str,
+            omit_line_drawing: bool = False,
+        ) -> None:
             siblings = sorted(children[parent], key=lambda device: device.address)
             for index, device in enumerate(siblings):
                 last = index == len(siblings) - 1
                 child_prefix = prefix + (" " if last else "│")
                 has_children = bool(children[device.path])
-                branch = "└" if last else "├"
-                output.append(
-                    f"{prefix}{branch}{'┬' if has_children else '─'}"
-                    f"{device.address} {device.description}"
-                )
-                detail_prefix = (
-                    prefix
-                    + ("│" if not last else " ")
-                    + ("│" if has_children else " ")
-                    + "   "
-                )
+                if omit_line_drawing:
+                    output.append(f"{device.address} {device.description}")
+                    detail_prefix = "   "
+                    child_prefix = ""
+                else:
+                    branch = "└" if last else "├"
+                    output.append(
+                        f"{prefix}{branch}{'┬' if has_children else '─'}"
+                        f"{device.address} {device.description}"
+                    )
+                    detail_prefix = (
+                        prefix
+                        + ("│" if not last else " ")
+                        + ("│" if has_children else " ")
+                        + "   "
+                    )
                 if device.driver is not None:
                     output.append(f"{detail_prefix}Driver: {device.driver}")
                 if verbosity >= 1 and device.iommu_group is not None:
@@ -255,9 +268,58 @@ def render_tree(devices: list[Device], verbosity: int = 0) -> str:
                             output.append(f"{detail_prefix}{detail}")
                 append_branch(device.path, child_prefix)
 
-        append_branch(None, "")
+        append_branch(None, "", omit_line_drawing=omit_root_line_drawing)
 
     return "\n".join(output)
+
+
+def _parse_device_address(value: str) -> tuple[str | None, str]:
+    match = ADDRESS_RE.fullmatch(value)
+    if match is None:
+        raise argparse.ArgumentTypeError(
+            "expected a PCI address in DDDD:bb:dd.f or bb:dd.f format"
+        )
+    domain = match.group("domain")
+    address = (
+        f"{match.group('bus')}:{match.group('device')}."
+        f"{match.group('function')}"
+    ).lower()
+    return domain.lower() if domain else None, address
+
+
+def select_tree(
+    devices: list[Device],
+    address: tuple[str | None, str],
+    upstream: bool,
+) -> list[Device]:
+    domain, bdf = address
+    matches = [
+        device
+        for device in devices
+        if device.address == bdf and (domain is None or device.domain == domain)
+    ]
+    if not matches:
+        formatted_address = f"{domain}:{bdf}" if domain else bdf
+        raise ValueError(f"no PCI device found at {formatted_address}")
+    if domain is None and len({device.domain for device in matches}) > 1:
+        raise ValueError(
+            f"{bdf} matches multiple domains; specify the domain explicitly"
+        )
+
+    target = matches[0]
+    if upstream:
+        return [
+            device
+            for device in devices
+            if device.domain == target.domain
+            and target.path[: len(device.path)] == device.path
+        ]
+    return [
+        device
+        for device in devices
+        if device.domain == target.domain
+        and device.path[: len(target.path)] == target.path
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -270,6 +332,19 @@ def main(argv: list[str] | None = None) -> int:
         action="count",
         default=0,
         help="show more device details (repeat for link and ASPM details)",
+    )
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--upstream",
+        type=_parse_device_address,
+        metavar="DDDD:bb:dd.f",
+        help="show this device and its parents (domain is optional)",
+    )
+    selection.add_argument(
+        "--downstream",
+        type=_parse_device_address,
+        metavar="DDDD:bb:dd.f",
+        help="show this device and its children (domain is optional)",
     )
     args = parser.parse_args(argv)
 
@@ -295,7 +370,23 @@ def main(argv: list[str] | None = None) -> int:
         print("pcitree.py: lspci returned no PCI devices", file=sys.stderr)
         return 1
 
-    print(render_tree(devices, verbosity=args.verbose))
+    address = args.upstream or args.downstream
+    if address is not None:
+        try:
+            devices = select_tree(
+                devices, address, upstream=args.upstream is not None
+            )
+        except ValueError as error:
+            print(f"pcitree.py: {error}", file=sys.stderr)
+            return 1
+
+    print(
+        render_tree(
+            devices,
+            verbosity=args.verbose,
+            omit_root_line_drawing=address is not None,
+        )
+    )
     return 0
 
 

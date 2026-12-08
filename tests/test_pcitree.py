@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from pcitree import main, parse_lspci_output, render_tree
+from pcitree import main, parse_lspci_output, render_tree, select_tree
 
 
 SAMPLE = """\
@@ -104,6 +104,61 @@ class PciTreeTests(unittest.TestCase):
         output = print_output.call_args.args[0]
         self.assertIn("IOMMU group: 42", output)
         self.assertIn("Link: Gen4 x8", output)
+
+    def test_upstream_selection_includes_parents_without_siblings(self):
+        devices = parse_lspci_output(SAMPLE, include_link_info=False)
+        selected = select_tree(devices, (None, "01:00.0"), upstream=True)
+        output = render_tree(selected, omit_root_line_drawing=True)
+
+        self.assertRegex(output, r"(?m)^00:01\.0 PCI bridge")
+        self.assertRegex(output, r"(?m)^└─01:00\.0 Network controller")
+        self.assertIn("00:01.0 PCI bridge", output)
+        self.assertIn("01:00.0 Network controller", output)
+        self.assertNotIn("00:02.0 Ethernet controller", output)
+
+    def test_downstream_selection_includes_children_without_parents_or_siblings(self):
+        devices = parse_lspci_output(SAMPLE, include_link_info=False)
+        selected = select_tree(devices, (None, "00:01.0"), upstream=False)
+        output = render_tree(selected, omit_root_line_drawing=True)
+
+        self.assertRegex(output, r"(?m)^00:01\.0 PCI bridge")
+        self.assertRegex(output, r"(?m)^└─01:00\.0 Network controller")
+        self.assertIn("00:01.0 PCI bridge", output)
+        self.assertIn("01:00.0 Network controller", output)
+        self.assertNotIn("00:02.0 Ethernet controller", output)
+
+        selected_endpoint = select_tree(
+            devices, (None, "01:00.0"), upstream=False
+        )
+        endpoint_output = render_tree(
+            selected_endpoint, omit_root_line_drawing=True
+        )
+        self.assertRegex(
+            endpoint_output, r"(?m)^01:00\.0 Network controller"
+        )
+        self.assertIn("01:00.0 Network controller", endpoint_output)
+        self.assertNotIn("00:01.0 PCI bridge", endpoint_output)
+
+    def test_domainless_selection_requires_unique_match(self):
+        devices = parse_lspci_output(SAMPLE, include_link_info=False)
+
+        with self.assertRaisesRegex(ValueError, "multiple domains"):
+            select_tree(devices, (None, "00:02.0"), upstream=True)
+
+        selected = select_tree(devices, ("0001", "00:02.0"), upstream=True)
+        self.assertEqual([device.domain for device in selected], ["0001"])
+
+    def test_tree_selection_cli(self):
+        with patch("pcitree.subprocess.run") as run:
+            run.return_value.stdout = SAMPLE
+            with patch("builtins.print") as print_output:
+                self.assertEqual(main(["--downstream", "0000:00:01.0"]), 0)
+
+        output = print_output.call_args.args[0]
+        self.assertRegex(output, r"(?m)^00:01\.0 PCI bridge")
+        self.assertRegex(output, r"(?m)^└─01:00\.0 Network controller")
+        self.assertIn("01:00.0 Network controller", output)
+        self.assertNotIn("00:02.0 Ethernet controller", output)
 
 
 if __name__ == "__main__":
