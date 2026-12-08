@@ -121,11 +121,29 @@ class PciTreeTests(unittest.TestCase):
 
         self.assertIn("Link: Gen2 x4 < Cap: Gen4 x8", output)
         self.assertIn("ASPM: L0s-, L1+", output)
-        self.assertRegex(output, r"(?m)^││ +Link: Gen2 x4")
-        self.assertRegex(output, r"(?m)^││ +ASPM: L0s-, L1\+")
+        self.assertRegex(output, r"(?m)^│ │ +Link: Gen2 x4")
+        self.assertRegex(output, r"(?m)^│ │ +ASPM: L0s-, L1\+")
         without_link_info = render_tree(parse_lspci_output(SAMPLE, False))
         self.assertNotIn("Link:", without_link_info)
         self.assertNotIn("ASPM:", without_link_info)
+
+    def test_verbose_details_align_with_widened_branch_columns(self):
+        devices = parse_lspci_output(
+            """\
+0000:00:01.0 PCI bridge [0604]: Vendor [1234:0001]
+        LnkSta: Speed 8GT/s, Width x8
+0000:00:01.0/01:00.0 PCI bridge [0604]: Vendor [1234:0002]
+        LnkSta: Speed 5GT/s, Width x4
+0000:00:01.0/01:00.0/02:00.0 Ethernet controller [0200]: Vendor [1234:0003]
+0000:00:03.0 Ethernet controller [0200]: Vendor [1234:0004]
+""",
+            include_link_info=True,
+        )
+
+        output = render_tree(devices, verbosity=2)
+
+        self.assertIn("│ │   Link: Gen3 x8", output)
+        self.assertIn("│   │   Link: Gen2 x4", output)
 
     def test_verbosity_controls_details_and_orders_them(self):
         devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)

@@ -260,8 +260,8 @@ def render_tree(
                     detail_prefix = (
                         prefix
                         + ("│" if not last else " ")
-                        + ("│" if has_children else " ")
                         + " "
+                        + ("│" if has_children else " ")
                         + "   "
                     )
                 if device.driver is not None:
