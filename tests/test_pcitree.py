@@ -7,23 +7,23 @@ from pcitree import main, parse_lspci_output, render_tree, select_tree
 
 
 SAMPLE = """\
-0000:00:01.0 PCI bridge [0604]: Vendor [1234:0001] (prog-if 00 [Normal decode])
+0000:00:01.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0001] (prog-if 00 [Normal decode])
 \tCapabilities: [40] Express
 \t\tLnkCap: Speed 16GT/s, Width x8, ASPM L0s L1, Exit Latency L1 <2us
 \t\tLnkCtl: ASPM L1 Enabled; RCB 64 bytes
 \t\tLnkSta: Speed 5GT/s (downgraded), Width x4
         Kernel driver in use: pcieport
-0000:00:01.0/01:00.0 Network controller [0280]: Vendor [1234:0002]
-0000:00:02.0 Ethernet controller [0200]: Vendor [1234:0003]
+0000:00:01.0/01:00.0 Network controller [0280]: MockVendor MockNet [1234:0002]
+0000:00:02.0 Ethernet controller [0200]: MockVendor MockEth [1234:0003]
         IOMMU group: 12
         Kernel driver in use: xhci-pci-prom21
-0001:00:02.0 Host bridge [0600]: Other vendor [5678:0001]
+0001:00:02.0 Host bridge [0600]: MockVendor MockHostBridge [5678:0001]
         IOMMU group: Access denied
         Kernel driver in use: <access denied>
 """
 
 DETAILS_SAMPLE = """\
-0000:00:03.0 Ethernet controller [0200]: Vendor [1234:0004]
+0000:00:03.0 Ethernet controller [0200]: MockVendor MockEth [1234:0004]
         LnkCap: Speed 16GT/s, Width x8, ASPM L0s L1
         LnkCtl: ASPM L1 Enabled
         LnkSta: Speed 16GT/s, Width x8
@@ -36,7 +36,7 @@ class PciTreeTests(unittest.TestCase):
     def test_blank_line_ends_device_body(self):
         devices = parse_lspci_output(
             """\
-0000:00:01.0 Host bridge [0600]: Vendor [1234:0001]
+0000:00:01.0 Host bridge [0600]: MockVendor MockHostBridge [1234:0001]
 
         Bus: primary=00, secondary=01, subordinate=01, sec-latency=0
 """,
@@ -50,13 +50,13 @@ class PciTreeTests(unittest.TestCase):
         output = render_tree(
             parse_lspci_output(
                 """\
-0000:00:01.0 PCI bridge [0604]: Vendor [1234:0001]
-0000:00:02.0 PCI bridge [0604]: Vendor [1234:0002]
+0000:00:01.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0001]
+0000:00:02.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0002]
         Bus: primary=00, secondary=01, subordinate=01, sec-latency=0
-0000:00:03.0 CardBus bridge [0607]: Vendor [1234:0003]
+0000:00:03.0 CardBus bridge [0607]: MockVendor MockCardBusBridge [1234:0003]
         Bus: primary=00, secondary=02, subordinate=02, sec-latency=0
-0000:00:04.0 Host bridge [0600]: Vendor [1234:0004]
-0000:00:05.0 Ethernet controller [0200]: Vendor [1234:0005]
+0000:00:04.0 Host bridge [0600]: MockVendor MockHostBridge [1234:0004]
+0000:00:05.0 Ethernet controller [0200]: MockVendor MockEth [1234:0005]
 """,
                 include_link_info=False,
             )
@@ -66,26 +66,26 @@ class PciTreeTests(unittest.TestCase):
             output.splitlines(),
             [
                 "[0000]",
-                "├──00:01.0 PCI bridge [0604]: Vendor [1234:0001]",
+                "├──00:01.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0001]",
                 "│",
-                "├─┬00:02.0 PCI bridge [0604]: Vendor [1234:0002]",
+                "├─┬00:02.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0002]",
                 "│",
-                "├─┬00:03.0 CardBus bridge [0607]: Vendor [1234:0003]",
+                "├─┬00:03.0 CardBus bridge [0607]: MockVendor MockCardBusBridge [1234:0003]",
                 "│",
-                "├──00:04.0 Host bridge [0600]: Vendor [1234:0004]",
-                "└──00:05.0 Ethernet controller [0200]: Vendor [1234:0005]",
+                "├──00:04.0 Host bridge [0600]: MockVendor MockHostBridge [1234:0004]",
+                "└──00:05.0 Ethernet controller [0200]: MockVendor MockEth [1234:0005]",
             ],
         )
 
     def test_tree_drawing_spacing_expands_at_each_level(self):
         devices = parse_lspci_output(
             """\
-0000:00:01.0 PCI bridge [0604]: Vendor [1234:0001]
-0000:00:01.0/01:00.0 PCI bridge [0604]: Vendor [1234:0002]
-0000:00:01.0/01:00.0/02:00.0 PCI bridge [0604]: Vendor [1234:0003]
-0000:00:01.0/01:00.0/02:00.0/03:00.0 PCI bridge [0604]: Vendor [1234:0004]
-0000:00:01.0/01:00.0/02:00.0/03:00.0/04:00.0 Ethernet controller [0200]: Vendor [1234:0005]
-0000:00:02.0 Ethernet controller [0200]: Vendor [1234:0006]
+0000:00:01.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0001]
+0000:00:01.0/01:00.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0002]
+0000:00:01.0/01:00.0/02:00.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0003]
+0000:00:01.0/01:00.0/02:00.0/03:00.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0004]
+0000:00:01.0/01:00.0/02:00.0/03:00.0/04:00.0 Ethernet controller [0200]: MockVendor MockEth [1234:0005]
+0000:00:02.0 Ethernet controller [0200]: MockVendor MockEth [1234:0006]
 """,
             include_link_info=False,
         )
@@ -94,13 +94,13 @@ class PciTreeTests(unittest.TestCase):
             render_tree(devices).splitlines(),
             [
                 "[0000]",
-                "├─┬00:01.0 PCI bridge [0604]: Vendor [1234:0001]",
-                "│ └─┬01:00.0 PCI bridge [0604]: Vendor [1234:0002]",
-                "│   └─┬02:00.0 PCI bridge [0604]: Vendor [1234:0003]",
-                "│     └─┬03:00.0 PCI bridge [0604]: Vendor [1234:0004]",
-                "│       └──04:00.0 Ethernet controller [0200]: Vendor [1234:0005]",
+                "├─┬00:01.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0001]",
+                "│ └─┬01:00.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0002]",
+                "│   └─┬02:00.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0003]",
+                "│     └─┬03:00.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0004]",
+                "│       └──04:00.0 Ethernet controller [0200]: MockVendor MockEth [1234:0005]",
                 "│",
-                "└──00:02.0 Ethernet controller [0200]: Vendor [1234:0006]",
+                "└──00:02.0 Ethernet controller [0200]: MockVendor MockEth [1234:0006]",
             ],
         )
 
@@ -140,12 +140,12 @@ class PciTreeTests(unittest.TestCase):
     def test_verbose_details_align_with_widened_branch_columns(self):
         devices = parse_lspci_output(
             """\
-0000:00:01.0 PCI bridge [0604]: Vendor [1234:0001]
+0000:00:01.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0001]
         LnkSta: Speed 8GT/s, Width x8
-0000:00:01.0/01:00.0 PCI bridge [0604]: Vendor [1234:0002]
+0000:00:01.0/01:00.0 PCI bridge [0604]: MockVendor MockPciBridge [1234:0002]
         LnkSta: Speed 5GT/s, Width x4
-0000:00:01.0/01:00.0/02:00.0 Ethernet controller [0200]: Vendor [1234:0003]
-0000:00:03.0 Ethernet controller [0200]: Vendor [1234:0004]
+0000:00:01.0/01:00.0/02:00.0 Ethernet controller [0200]: MockVendor MockEth [1234:0003]
+0000:00:03.0 Ethernet controller [0200]: MockVendor MockEth [1234:0004]
 """,
             include_link_info=True,
         )
