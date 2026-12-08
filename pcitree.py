@@ -118,7 +118,7 @@ def _iter_device_blocks(output: str) -> Iterator[tuple[str, list[str]]]:
 
 
 def _parse_device(
-    headline: str, body_lines: list[str], include_link_info: bool
+    headline: str, body_lines: list[str], verbosity: int
 ) -> Device | None:
     fields = headline.split(None, 1)
     if len(fields) != 2:
@@ -158,7 +158,7 @@ def _parse_device(
 
     for line in body_lines:
         stripped = line.strip()
-        if include_link_info:
+        if verbosity >= 2:
             if stripped.startswith("LnkCap:"):
                 capability = _format_link(SPEED_WIDTH_RE.search(stripped))
                 match = ASPM_RE.search(stripped)
@@ -200,6 +200,12 @@ def _parse_device(
     else:
         link = None
 
+    description = (
+        fields[1]
+        if verbosity >= 2
+        else _clean_description(fields[1])
+    )
+
     aspm = None
     if supported_aspm:
         states = []
@@ -213,7 +219,7 @@ def _parse_device(
     return Device(
         domain=domain.lower(),
         path=tuple(addresses),
-        description=_clean_description(fields[1]),
+        description=description,
         link=f"Link: {link}" if link else None,
         aspm=f"ASPM: {aspm}" if aspm else None,
         iommu_group=iommu_group,
@@ -222,10 +228,10 @@ def _parse_device(
     )
 
 
-def parse_lspci_output(output: str, include_link_info: bool) -> list[Device]:
+def parse_lspci_output(output: str, verbosity: int) -> list[Device]:
     devices = []
     for headline, body_lines in _iter_device_blocks(output):
-        device = _parse_device(headline, body_lines, include_link_info)
+        device = _parse_device(headline, body_lines, verbosity)
         if device is not None:
             devices.append(device)
     return devices
@@ -425,9 +431,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pcitree.py: lspci failed: {message}", file=sys.stderr)
         return 1
 
-    devices = parse_lspci_output(
-        result.stdout, include_link_info=args.verbose >= 2
-    )
+    devices = parse_lspci_output(result.stdout, verbosity=args.verbose)
     if not devices:
         print("pcitree.py: lspci returned no PCI devices", file=sys.stderr)
         return 1

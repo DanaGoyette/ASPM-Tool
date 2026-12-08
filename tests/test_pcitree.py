@@ -56,7 +56,7 @@ class PciTreeTests(unittest.TestCase):
 
         Bus: primary=00, secondary=01, subordinate=01, sec-latency=0
 """,
-            include_link_info=False,
+            verbosity=0,
         )
 
         self.assertEqual(len(devices), 1)
@@ -74,7 +74,7 @@ class PciTreeTests(unittest.TestCase):
 0000:00:04.0 Host bridge [0600]: MockVendor MockHostBridge [1234:0004]
 0000:00:05.0 Ethernet controller [0200]: MockVendor MockEth [1234:0005]
 """,
-                include_link_info=False,
+                verbosity=0,
             )
         )
 
@@ -103,7 +103,7 @@ class PciTreeTests(unittest.TestCase):
 0000:00:01.0/01:00.0/02:00.0/03:00.0/04:00.0 Ethernet controller [0200]: MockVendor MockEth [1234:0005]
 0000:00:02.0 Ethernet controller [0200]: MockVendor MockEth [1234:0006]
 """,
-            include_link_info=False,
+            verbosity=0,
         )
 
         self.assertEqual(
@@ -121,7 +121,7 @@ class PciTreeTests(unittest.TestCase):
         )
 
     def test_multiple_domains_and_bus_paths(self):
-        devices = parse_lspci_output(SAMPLE, include_link_info=False)
+        devices = parse_lspci_output(SAMPLE, verbosity=0)
         output = render_tree(devices, verbosity=1)
 
         self.assertIn("[0000]", output)
@@ -142,14 +142,15 @@ class PciTreeTests(unittest.TestCase):
         self.assertIsNone(devices[3].driver)
 
     def test_link_details_are_optional_and_show_current_and_capability(self):
-        devices = parse_lspci_output(SAMPLE, include_link_info=True)
+        devices = parse_lspci_output(SAMPLE, verbosity=2)
         output = render_tree(devices, verbosity=2)
 
         self.assertIn("Link: Gen2 x4 < Cap: Gen4 x8", output)
         self.assertIn("ASPM: L0s-, L1+", output)
+        self.assertIn("prog-if 00 [Normal decode]", output)
         self.assertRegex(output, r"(?m)^│ │ +Link: Gen2 x4")
         self.assertRegex(output, r"(?m)^│ │ +ASPM: L0s-, L1\+")
-        without_link_info = render_tree(parse_lspci_output(SAMPLE, False))
+        without_link_info = render_tree(parse_lspci_output(SAMPLE, verbosity=0))
         self.assertNotIn("Link:", without_link_info)
         self.assertNotIn("ASPM:", without_link_info)
 
@@ -163,7 +164,7 @@ class PciTreeTests(unittest.TestCase):
 0000:00:01.0/01:00.0/02:00.0 Ethernet controller [0200]: MockVendor MockEth [1234:0003]
 0000:00:03.0 Ethernet controller [0200]: MockVendor MockEth [1234:0004]
 """,
-            include_link_info=True,
+            verbosity=2,
         )
 
         output = render_tree(devices, verbosity=2)
@@ -172,7 +173,7 @@ class PciTreeTests(unittest.TestCase):
         self.assertIn("│   │   Link: Gen2 x4", output)
 
     def test_verbosity_controls_details_and_orders_them(self):
-        devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)
+        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
         default_output = render_tree(devices)
         with patch(
             "pcitree.read_firmware_node",
@@ -210,7 +211,7 @@ class PciTreeTests(unittest.TestCase):
         )
 
     def test_non_acpi_firmware_node_label(self):
-        devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)
+        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
 
         with patch(
             "pcitree.read_firmware_node",
@@ -222,7 +223,7 @@ class PciTreeTests(unittest.TestCase):
         self.assertNotIn("Firmware Node:", output)
 
     def test_firmware_node_read_errors_are_ignored(self):
-        devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)
+        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
         with (
             patch("pcitree.sys.platform", "linux"),
             patch("builtins.open", side_effect=OSError("sysfs unavailable")),
@@ -236,7 +237,7 @@ class PciTreeTests(unittest.TestCase):
         self.assertIn("Link: Gen4 x8", output)
 
     def test_firmware_node_is_not_read_on_non_linux_platforms(self):
-        devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)
+        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
         with (
             patch("pcitree.sys.platform", "darwin"),
             patch(
@@ -249,7 +250,7 @@ class PciTreeTests(unittest.TestCase):
         open_file.assert_not_called()
 
     def test_firmware_node_reads_sysfs_path(self):
-        devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)
+        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
         with (
             patch("pcitree.sys.platform", "linux"),
             patch(
@@ -307,7 +308,7 @@ class PciTreeTests(unittest.TestCase):
         self.assertIn("Link and ASPM info won't be available", stderr.getvalue())
 
     def test_upstream_selection_includes_parents_without_siblings(self):
-        devices = parse_lspci_output(SAMPLE, include_link_info=False)
+        devices = parse_lspci_output(SAMPLE, verbosity=0)
         selected = select_tree(devices, (None, "01:00.0"), upstream=True)
         output = render_tree(selected, omit_root_line_drawing=True)
 
@@ -318,7 +319,7 @@ class PciTreeTests(unittest.TestCase):
         self.assertNotIn("00:02.0 Ethernet controller", output)
 
     def test_downstream_selection_includes_children_without_parents_or_siblings(self):
-        devices = parse_lspci_output(SAMPLE, include_link_info=False)
+        devices = parse_lspci_output(SAMPLE, verbosity=0)
         selected = select_tree(devices, (None, "00:01.0"), upstream=False)
         output = render_tree(selected, omit_root_line_drawing=True)
 
@@ -341,7 +342,7 @@ class PciTreeTests(unittest.TestCase):
         self.assertNotIn("00:01.0 PCI bridge", endpoint_output)
 
     def test_domainless_selection_requires_unique_match(self):
-        devices = parse_lspci_output(SAMPLE, include_link_info=False)
+        devices = parse_lspci_output(SAMPLE, verbosity=0)
 
         with self.assertRaisesRegex(ValueError, "multiple domains"):
             select_tree(devices, (None, "00:02.0"), upstream=True)
