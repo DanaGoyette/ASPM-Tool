@@ -318,7 +318,7 @@ def render_tree(
                             output.append(f"{detail_prefix}{fw_label}: {fw_node_abbrev}")
                 append_branch(device.path, child_prefix)
                 if parent is None and not last:
-                    # If either device may have subordinate buses or devices,
+                    # If this or the next top-level device might have subordinate buses or devices,
                     # add an extra line for visual separation.
                     next_device = siblings[index + 1]
                     next_has_children = bool(children[next_device.path])
