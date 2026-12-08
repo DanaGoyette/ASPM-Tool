@@ -31,6 +31,19 @@ DETAILS_SAMPLE = """\
 
 
 class PciTreeTests(unittest.TestCase):
+    def test_blank_line_ends_device_body(self):
+        devices = parse_lspci_output(
+            """\
+0000:00:01.0 Host bridge [0600]: Vendor [1234:0001]
+
+        Bus: primary=00, secondary=01, subordinate=01, sec-latency=0
+""",
+            include_link_info=False,
+        )
+
+        self.assertEqual(len(devices), 1)
+        self.assertFalse(devices[0].has_bus_info)
+
     def test_bus_info_shows_dangling_port(self):
         output = render_tree(
             parse_lspci_output(

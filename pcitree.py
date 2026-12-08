@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 
@@ -52,14 +53,6 @@ class Device:
         return self.path[-1]
 
 
-@dataclass
-class _PendingDevice:
-    domain: str
-    path: tuple[str, ...]
-    description: str
-    details: list[str]
-
-
 def _format_link(speed_width: re.Match[str] | None) -> str | None:
     if speed_width is None:
         return None
@@ -71,27 +64,113 @@ def _format_link(speed_width: re.Match[str] | None) -> str | None:
     return f"Gen{generation} x{width}"
 
 
-def _link_details(lines: list[str]) -> tuple[str | None, str | None]:
+def _clean_description(description: str) -> str:
+    return re.sub(r"\s+\(prog-if [^)]*\)$", "", description)
+
+
+def _iter_device_blocks(output: str) -> Iterator[tuple[str, list[str]]]:
+    """Yield headlines with their body lines, ending blocks at blank lines.
+
+    A new headline also ends the current block when there is no blank
+    separator. Indented lines before a headline are ignored.
+    """
+    current_headline = None
+    current_body_lines = []
+    for line in output.splitlines():
+        if line.strip():
+            if line[0].isspace():
+                # indented -> device body line
+                if current_headline is not None:
+                    current_body_lines.append(line)
+            else:
+                # headline -> new device block
+                if current_headline is not None:
+                    yield current_headline, current_body_lines
+                current_headline = line
+                current_body_lines = []
+        else:
+            # empty line -> end of device block
+            if current_headline is not None:
+                yield current_headline, current_body_lines
+                current_headline = None
+                current_body_lines = []
+
+    if current_headline is not None:
+        yield current_headline, current_body_lines
+
+
+def _parse_device(
+    headline: str, body_lines: list[str], include_link_info: bool
+) -> Device | None:
+    fields = headline.split(None, 1)
+    if len(fields) != 2:
+        return None
+
+    components = fields[0].split("/")
+    addresses = []
+    domain = None
+    for index, component in enumerate(components):
+        match = ADDRESS_RE.fullmatch(component)
+        if match is None:
+            domain = None
+            break
+        component_domain = match.group("domain")
+        if index == 0:
+            domain = component_domain
+        elif component_domain and (
+            domain is None or component_domain.lower() != domain.lower()
+        ):
+            domain = None
+            break
+        addresses.append(
+            f"{match.group('bus')}:{match.group('device')}."
+            f"{match.group('function')}".lower()
+        )
+
+    if domain is None or not addresses:
+        return None
+
     capability = None
     status = None
     supported_aspm: set[str] = set()
     enabled_aspm: set[str] = set()
+    iommu_group = None
+    driver = None
+    has_bus_info = False
 
-    for line in lines:
+    for line in body_lines:
         stripped = line.strip()
-        if stripped.startswith("LnkCap:"):
-            capability = _format_link(SPEED_WIDTH_RE.search(stripped))
-            match = ASPM_RE.search(stripped)
-            if match and match.group(1) != "Disabled":
-                supported_aspm.update(re.findall(r"L0s|L1", match.group(1)))
-        elif stripped.startswith("LnkSta:"):
-            status = _format_link(SPEED_WIDTH_RE.search(stripped))
-        elif stripped.startswith("LnkCtl:"):
-            match = ASPM_RE.search(stripped)
-            if match and match.group(1) != "Disabled":
-                enabled_aspm.update(re.findall(r"L0s|L1", match.group(1)))
+        if include_link_info:
+            if stripped.startswith("LnkCap:"):
+                capability = _format_link(SPEED_WIDTH_RE.search(stripped))
+                match = ASPM_RE.search(stripped)
+                if match and match.group(1) != "Disabled":
+                    supported_aspm.update(
+                        re.findall(r"L0s|L1", match.group(1))
+                    )
+            elif stripped.startswith("LnkSta:"):
+                status = _format_link(SPEED_WIDTH_RE.search(stripped))
+            elif stripped.startswith("LnkCtl:"):
+                match = ASPM_RE.search(stripped)
+                if match and match.group(1) != "Disabled":
+                    enabled_aspm.update(
+                        re.findall(r"L0s|L1", match.group(1))
+                    )
+
+        if iommu_group is None:
+            match = IOMMU_GROUP_RE.search(line)
+            if match:
+                iommu_group = match.group(1)
+        if not has_bus_info and stripped.startswith("Bus: primary="):
+            has_bus_info = True
+        if driver is None:
+            match = KERNEL_DRIVER_RE.fullmatch(stripped)
+            if match and match.group(1) not in DRIVER_NAMES_TO_IGNORE:
+                driver = match.group(1)
 
     if not supported_aspm:
+        # Normally LnkCap and LnkCtl appear together. Fall back to
+        # enabled states if only LnkCtl was present in the input.
         supported_aspm = enabled_aspm.copy()
 
     if status and capability and status != capability:
@@ -112,110 +191,25 @@ def _link_details(lines: list[str]) -> tuple[str | None, str | None]:
                 states.append(f"{state}{suffix}")
         if states:
             aspm = ", ".join(states)
-    return (
-        f"Link: {link}" if link else None,
-        f"ASPM: {aspm}" if aspm else None,
+
+    return Device(
+        domain=domain.lower(),
+        path=tuple(addresses),
+        description=_clean_description(fields[1]),
+        link=f"Link: {link}" if link else None,
+        aspm=f"ASPM: {aspm}" if aspm else None,
+        iommu_group=iommu_group,
+        driver=driver,
+        has_bus_info=has_bus_info,
     )
-
-
-def _clean_description(description: str) -> str:
-    return re.sub(r"\s+\(prog-if [^)]*\)$", "", description)
 
 
 def parse_lspci_output(output: str, include_link_info: bool) -> list[Device]:
     devices = []
-    current: _PendingDevice | None = None
-
-    def finish_device() -> None:
-        if current is None:
-            return
-        link = aspm = None
-        if include_link_info:
-            link, aspm = _link_details(current.details)
-        iommu_group = next(
-            (
-                match.group(1)
-                for line in current.details
-                if (match := IOMMU_GROUP_RE.search(line))
-            ),
-            None,
-        )
-        has_bus_info = next(
-            (
-                True
-                for line in current.details
-                if line.strip().startswith("Bus: primary=")
-            ),
-            False,
-        )
-        driver = next(
-            (
-                match.group(1)
-                for line in current.details
-                if (match := KERNEL_DRIVER_RE.fullmatch(line.strip()))
-                and match.group(1) not in DRIVER_NAMES_TO_IGNORE
-            ),
-            None,
-        )
-        devices.append(
-            Device(
-                domain=current.domain,
-                path=current.path,
-                description=current.description,
-                link=link,
-                aspm=aspm,
-                iommu_group=iommu_group,
-                driver=driver,
-                has_bus_info=has_bus_info,
-            )
-        )
-
-    for line in output.splitlines():
-        if not line.strip():
-            continue
-        if line[0].isspace():
-            if current is not None:
-                current.details.append(line)
-            continue
-
-        finish_device()
-        fields = line.split(None, 1)
-        if len(fields) != 2:
-            current = None
-            continue
-
-        components = fields[0].split("/")
-        addresses = []
-        domain = None
-        for index, component in enumerate(components):
-            match = ADDRESS_RE.fullmatch(component)
-            if match is None:
-                domain = None
-                break
-            component_domain = match.group("domain")
-            if index == 0:
-                domain = component_domain
-            elif component_domain and (
-                domain is None or component_domain.lower() != domain.lower()
-            ):
-                domain = None
-                break
-            addresses.append(
-                f"{match.group('bus')}:{match.group('device')}."
-                f"{match.group('function')}".lower()
-            )
-
-        if domain is None or not addresses:
-            current = None
-            continue
-        current = _PendingDevice(
-            domain=domain.lower(),
-            path=tuple(addresses),
-            description=_clean_description(fields[1]),
-            details=[],
-        )
-
-    finish_device()
+    for headline, body_lines in _iter_device_blocks(output):
+        device = _parse_device(headline, body_lines, include_link_info)
+        if device is not None:
+            devices.append(device)
     return devices
 
 
