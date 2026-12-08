@@ -1,8 +1,21 @@
 # ASPM-Tool
-`aspm-tool.py` is a python script that can read and modify PCI ASPM settings using `lspci` and `setpci`. It uses z8's fantastic `aspm.py` [code](https://github.com/0x666690/ASPM) to set the ASPM settings, making it a bit easier to use. It can list devices, their current setting and what setting they claim to support. You can set with `auto`, and it will configure all devices, identifying the corresponding root_complex and configure it to match. You can instead specify PCI devices by their address and mode to force a particular configuration if needed.
+`aspm-tool.py` is a python script that can read and modify PCI ASPM settings using `lspci` and `setpci`.
+
+The tool can set ASPM settings. It can list devices, their current settings, and what settings they claim to support. You can set with `auto`, and it will configure all devices.
+You can also specify PCI devices by their address and mode to force a particular configuration if needed.
 
 #### Warning
-This tool performs writes to your PCI device configuration registers based on regex of command line tools. This should be a last resort when configuring such things, your BIOS, OS and device drivers really should be doing this for you. While this tool on it's own worked for me running OmniOS, you may need to also use `ASPMEnabler` and/or change the myriad of things z8 goes through on their [blog post](https://z8.re/blog/aspm).
+This tool performs writes to your PCI device configuration registers based on parsing of
+lspci output.  Where possible, it's better to use the [sysfs attributes](https://github.com/torvalds/linux/commit/72ea91afbfb08619696ccde610ee4d0d29cf4a1d), 
+but some devices and/or drivers seem to ignore writes to those attributes.
+
+Some devices claim ASPM support, but then fall over when you try to use it.
+For example, Intel Thunderbolt controllers claim support for L0s and L1,
+but fall over (e.g. start a flood of AER errors) if you enable L0s.
+L1 seems to be okay though.
+
+After adjusting ASPM using this script (and thus setpci), a suspend/resume cycle
+might reset the ASPM controls.
 
 #### Requirements
 Uses only built-in python modules, but does require at least python3.7 and `pciutils` to be installed, namely `lspci` and `setpci`. It is standalone, so doesn't need `aspm.py` or any other files to run.
@@ -65,7 +78,7 @@ device is connected.
 
 # ASPM
 
-`aspm.py` is a re-implementation of the `enable_aspm.sh` script originally written by Luis R. Rodriguez.
+`aspm-tool.py` was based on z8's [`aspm.py`](https://github.com/0x666690/ASPM).
 
 `ASPMEnabler` is an EFI executable that patches the FADT ACPI table, based on S0ixEnabler by James Swineson.
 
