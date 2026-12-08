@@ -31,6 +31,28 @@ DETAILS_SAMPLE = """\
 
 
 class PciTreeTests(unittest.TestCase):
+    def test_bus_info_shows_dangling_port(self):
+        output = render_tree(
+            parse_lspci_output(
+                """\
+0000:00:01.0 PCI bridge [0604]: Vendor [1234:0001]
+0000:00:02.0 PCI bridge [0604]: Vendor [1234:0002]
+        Bus: primary=00, secondary=01, subordinate=01, sec-latency=0
+0000:00:03.0 CardBus bridge [0607]: Vendor [1234:0003]
+        Bus: primary=00, secondary=02, subordinate=02, sec-latency=0
+0000:00:04.0 Host bridge [0600]: Vendor [1234:0004]
+0000:00:05.0 Ethernet controller [0200]: Vendor [1234:0005]
+""",
+                include_link_info=False,
+            )
+        )
+
+        self.assertIn("├─00:01.0 PCI bridge", output)
+        self.assertIn("├┬00:02.0 PCI bridge", output)
+        self.assertIn("├┬00:03.0 CardBus bridge", output)
+        self.assertIn("├─00:04.0 Host bridge", output)
+        self.assertIn("└─00:05.0 Ethernet controller", output)
+
     def test_multiple_domains_and_bus_paths(self):
         devices = parse_lspci_output(SAMPLE, include_link_info=False)
         output = render_tree(devices, verbosity=1)

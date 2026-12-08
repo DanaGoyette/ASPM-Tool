@@ -45,6 +45,7 @@ class Device:
     aspm: str | None = None
     iommu_group: str | None = None
     driver: str | None = None
+    has_bus_info: bool = False
 
     @property
     def address(self) -> str:
@@ -139,6 +140,14 @@ def parse_lspci_output(output: str, include_link_info: bool) -> list[Device]:
             ),
             None,
         )
+        has_bus_info = next(
+            (
+                True
+                for line in current.details
+                if line.strip().startswith("Bus: primary=")
+            ),
+            False,
+        )
         driver = next(
             (
                 match.group(1)
@@ -157,6 +166,7 @@ def parse_lspci_output(output: str, include_link_info: bool) -> list[Device]:
                 aspm=aspm,
                 iommu_group=iommu_group,
                 driver=driver,
+                has_bus_info=has_bus_info,
             )
         )
 
@@ -247,7 +257,8 @@ def render_tree(
                 else:
                     branch = "└" if last else "├"
                     output.append(
-                        f"{prefix}{branch}{'┬' if has_children else '─'}"
+                        f"{prefix}{branch}"
+                        f"{'┬' if has_children or device.has_bus_info else '─'}"
                         f"{device.address} {device.description}"
                     )
                     detail_prefix = (
