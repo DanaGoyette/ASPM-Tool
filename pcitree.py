@@ -69,6 +69,23 @@ def _clean_description(description: str) -> str:
     return re.sub(r"\s+\(prog-if [^)]*\)$", "", description)
 
 
+def read_firmware_node(device: Device) -> str | None:
+    if not sys.platform.startswith("linux"):
+        return None
+    path = os.path.join(
+        "/sys/bus/pci/devices",
+        f"{device.domain}:{device.address}",
+        "firmware_node",
+        "path",
+    )
+    try:
+        with open(path, encoding="utf-8") as firmware_node:
+            value = firmware_node.read().strip()
+    except OSError:
+        return None
+    return value or None
+
+
 def _iter_device_blocks(output: str) -> Iterator[tuple[str, list[str]]]:
     """Yield headlines with their body lines, ending blocks at blank lines.
 
@@ -275,6 +292,24 @@ def render_tree(
                     for detail in (device.link, device.aspm):
                         if detail:
                             output.append(f"{detail_prefix}{detail}")
+                if verbosity >= 1:
+                    fw_node = read_firmware_node(device)
+                    if fw_node is not None:
+                        if fw_node.startswith("\\_"):
+                            fw_label = "ACPI"
+                            node_pieces = fw_node.split(".")
+                            if node_pieces and node_pieces[0] == '\\_SB_':
+                                node_pieces.pop(0)
+                            while len(node_pieces) > 2:
+                                node_pieces.pop(0)
+                            fw_node_abbrev = '.'.join(node_pieces)
+                        else:
+                            fw_label = "Firmware node"
+                            fw_node_abbrev = fw_node
+                        if verbosity >= 2:
+                            output.append(f"{detail_prefix}{fw_label}: {fw_node}")
+                        else:
+                            output.append(f"{detail_prefix}{fw_label}: {fw_node_abbrev}")
                 append_branch(device.path, child_prefix)
                 if parent is None and not last:
                     # If either device may have subordinate buses or devices,

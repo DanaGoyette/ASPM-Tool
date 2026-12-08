@@ -1,9 +1,15 @@
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from pcitree import main, parse_lspci_output, render_tree, select_tree
+from pcitree import (
+    main,
+    parse_lspci_output,
+    read_firmware_node,
+    render_tree,
+    select_tree,
+)
 
 
 SAMPLE = """\
@@ -16,7 +22,7 @@ SAMPLE = """\
 0000:00:01.0/01:00.0 Network controller [0280]: MockVendor MockNet [1234:0002]
 0000:00:02.0 Ethernet controller [0200]: MockVendor MockEth [1234:0003]
         IOMMU group: 12
-        Kernel driver in use: xhci-pci-prom21
+        Kernel driver in use: mock-eth-driver
 0001:00:02.0 Host bridge [0600]: MockVendor MockHostBridge [5678:0001]
         IOMMU group: Access denied
         Kernel driver in use: <access denied>
@@ -33,6 +39,16 @@ DETAILS_SAMPLE = """\
 
 
 class PciTreeTests(unittest.TestCase):
+    def setUp(self):
+        self.sysfs_file = patch(
+            "pcitree.read_firmware_node",
+            return_value=None,
+        )
+        self.sysfs_file.start()
+
+    def tearDown(self):
+        self.sysfs_file.stop()
+
     def test_blank_line_ends_device_body(self):
         devices = parse_lspci_output(
             """\
@@ -119,10 +135,10 @@ class PciTreeTests(unittest.TestCase):
         self.assertIn("IOMMU group: 12", output)
         self.assertNotIn("Access denied", output)
         self.assertIsNone(devices[-1].iommu_group)
-        self.assertIn("Driver: xhci-pci-prom21", output)
+        self.assertIn("Driver: mock-eth-driver", output)
         self.assertNotIn("Driver: pcieport", output)
         self.assertNotIn("access denied", output)
-        self.assertEqual(devices[2].driver, "xhci-pci-prom21")
+        self.assertEqual(devices[2].driver, "mock-eth-driver")
         self.assertIsNone(devices[3].driver)
 
     def test_link_details_are_optional_and_show_current_and_capability(self):
@@ -158,50 +174,132 @@ class PciTreeTests(unittest.TestCase):
     def test_verbosity_controls_details_and_orders_them(self):
         devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)
         default_output = render_tree(devices)
-        verbose_output = render_tree(devices, verbosity=1)
-        very_verbose_output = render_tree(devices, verbosity=2)
+        with patch(
+            "pcitree.read_firmware_node",
+            return_value="\\_SB_.TEST0.GPP0.DEV0\n",
+        ):
+            verbose_output = render_tree(devices, verbosity=1)
+            very_verbose_output = render_tree(devices, verbosity=2)
 
         self.assertNotIn("IOMMU group: 42", default_output)
         self.assertNotIn("Link:", default_output)
         self.assertIn("Driver: test-driver", default_output)
         self.assertIn("IOMMU group: 42", verbose_output)
         self.assertNotIn("Link:", verbose_output)
+        self.assertIn("ACPI: GPP0.DEV0", verbose_output)
         self.assertIn("Link:", very_verbose_output)
         self.assertIn("ASPM:", very_verbose_output)
+        self.assertIn("ACPI: \\_SB_.TEST0.GPP0.DEV0", very_verbose_output)
 
         details = [
             line.strip()
             for line in very_verbose_output.splitlines()
             if line.strip().startswith(
-                ("Driver:", "IOMMU group:", "Link:", "ASPM:")
+                ("ACPI:", "Firmware node:", "Driver:", "IOMMU group:", "Link:", "ASPM:")
             )
         ]
         self.assertEqual(
-            details[-4:],
+            details,
             [
                 "Driver: test-driver",
                 "IOMMU group: 42",
                 "Link: Gen4 x8",
                 "ASPM: L0s-, L1+",
+                "ACPI: \\_SB_.TEST0.GPP0.DEV0",
             ],
         )
 
-    def test_verbose_cli_option(self):
-        with patch("pcitree.subprocess.run") as run:
-            run.return_value.stdout = SAMPLE + DETAILS_SAMPLE
-            with patch("builtins.print") as print_output:
-                self.assertEqual(main(["--verbose", "-v"]), 0)
+    def test_non_acpi_firmware_node_label(self):
+        devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)
 
-        output = print_output.call_args.args[0]
-        self.assertIn("IOMMU group: 42", output)
+        with patch(
+            "pcitree.read_firmware_node",
+            return_value="platform/device-123\n",
+        ):
+            output = render_tree(devices, verbosity=1)
+
+        self.assertIn("Firmware node: platform/device-123", output)
+        self.assertNotIn("Firmware Node:", output)
+
+    def test_firmware_node_read_errors_are_ignored(self):
+        devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)
+        with (
+            patch("pcitree.sys.platform", "linux"),
+            patch("builtins.open", side_effect=OSError("sysfs unavailable")),
+        ):
+            self.assertIsNone(read_firmware_node(devices[0]))
+
+        output = render_tree(devices, verbosity=2)
+
+        self.assertNotIn("Firmware node:", output)
+        self.assertNotIn("ACPI:", output)
         self.assertIn("Link: Gen4 x8", output)
+
+    def test_firmware_node_is_not_read_on_non_linux_platforms(self):
+        devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)
+        with (
+            patch("pcitree.sys.platform", "darwin"),
+            patch(
+                "builtins.open",
+                side_effect=AssertionError("unexpected open"),
+            ) as open_file,
+        ):
+            self.assertIsNone(read_firmware_node(devices[0]))
+
+        open_file.assert_not_called()
+
+    def test_firmware_node_reads_sysfs_path(self):
+        devices = parse_lspci_output(DETAILS_SAMPLE, include_link_info=True)
+        with (
+            patch("pcitree.sys.platform", "linux"),
+            patch(
+                "builtins.open",
+                return_value=StringIO("\\_SB_.TEST0.GPP0.DEV0\n"),
+            ) as open_file,
+        ):
+            self.assertEqual(
+                read_firmware_node(devices[0]),
+                "\\_SB_.TEST0.GPP0.DEV0",
+            )
+
+        open_file.assert_called_once_with(
+            "/sys/bus/pci/devices/0000:00:03.0/firmware_node/path",
+            encoding="utf-8",
+        )
+
+    def test_verbose_cli_option(self):
+        cases = (
+            (["-v"], "ACPI: GPP0.DEV0", False),
+            (["-vv"], "ACPI: \\_SB_.TEST0.GPP0.DEV0", True),
+        )
+
+        for argv, expected_acpi, has_link_details in cases:
+            with self.subTest(argv=argv):
+                with (
+                    patch("pcitree.os.geteuid", return_value=0),
+                    patch("pcitree.subprocess.run") as run,
+                    patch(
+                        "pcitree.read_firmware_node",
+                        return_value="\\_SB_.TEST0.GPP0.DEV0\n",
+                    ),
+                    patch("builtins.print") as print_output,
+                ):
+                    run.return_value.stdout = SAMPLE + DETAILS_SAMPLE
+                    self.assertEqual(main(argv), 0)
+
+                output = print_output.call_args.args[0]
+                self.assertIn("IOMMU group: 42", output)
+                self.assertIn(expected_acpi, output)
+                self.assertEqual("Link: Gen4 x8" in output, has_link_details)
 
     def test_very_verbose_non_root_warns_about_link_and_aspm_info(self):
         stderr = StringIO()
+        stdout = StringIO()
         with (
             patch("pcitree.os.geteuid", return_value=1000),
             patch("pcitree.subprocess.run") as run,
             redirect_stderr(stderr),
+            redirect_stdout(stdout),
         ):
             run.return_value.stdout = SAMPLE
             self.assertEqual(main(["-vv"]), 0)
