@@ -62,11 +62,20 @@ class PciTreeTests(unittest.TestCase):
             )
         )
 
-        self.assertIn("├──00:01.0 PCI bridge", output)
-        self.assertIn("├─┬00:02.0 PCI bridge", output)
-        self.assertIn("├─┬00:03.0 CardBus bridge", output)
-        self.assertIn("├──00:04.0 Host bridge", output)
-        self.assertIn("└──00:05.0 Ethernet controller", output)
+        self.assertEqual(
+            output.splitlines(),
+            [
+                "[0000]",
+                "├──00:01.0 PCI bridge [0604]: Vendor [1234:0001]",
+                "│",
+                "├─┬00:02.0 PCI bridge [0604]: Vendor [1234:0002]",
+                "│",
+                "├─┬00:03.0 CardBus bridge [0607]: Vendor [1234:0003]",
+                "│",
+                "├──00:04.0 Host bridge [0600]: Vendor [1234:0004]",
+                "└──00:05.0 Ethernet controller [0200]: Vendor [1234:0005]",
+            ],
+        )
 
     def test_tree_drawing_spacing_expands_at_each_level(self):
         devices = parse_lspci_output(
@@ -90,6 +99,7 @@ class PciTreeTests(unittest.TestCase):
                 "│   └─┬02:00.0 PCI bridge [0604]: Vendor [1234:0003]",
                 "│     └─┬03:00.0 PCI bridge [0604]: Vendor [1234:0004]",
                 "│       └──04:00.0 Ethernet controller [0200]: Vendor [1234:0005]",
+                "│",
                 "└──00:02.0 Ethernet controller [0200]: Vendor [1234:0006]",
             ],
         )

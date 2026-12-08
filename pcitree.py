@@ -275,6 +275,16 @@ def render_tree(
                         if detail:
                             output.append(f"{detail_prefix}{detail}")
                 append_branch(device.path, child_prefix)
+                if parent is None and not last:
+                    next_device = siblings[index + 1]
+                    has_next_children = bool(children[next_device.path])
+                    if (
+                        has_children or has_next_children
+                        or device.has_bus_info or next_device.has_bus_info
+                    ):
+                        output.append(
+                            "│" if not omit_root_line_drawing else ""
+                        )
 
         append_branch(None, "", omit_line_drawing=omit_root_line_drawing)
 
