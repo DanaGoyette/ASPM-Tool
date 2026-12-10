@@ -10,6 +10,16 @@ from enum import Enum, IntEnum
 from dataclasses import dataclass
 import traceback
 
+APP_LOGGER_NAME = "aspm-tool"
+app_log = log.getLogger(APP_LOGGER_NAME)
+
+
+class PrefixFormatter(log.Formatter):
+	def format(self, record):
+		if record.name == APP_LOGGER_NAME or record.name == "root":
+			return f"{record.getMessage()}"
+		return f"{record.name}: {record.getMessage()}"
+
 
 class ASPM(Enum):
 	ASPM_DISABLED = 0b00
@@ -100,6 +110,10 @@ class Device:
 	def pci_addr(self):
 		return f"{self.domain}:{self.addr}"
 
+	@property
+	def logger(self):
+		return log.getLogger(self.pci_addr)
+
 
 def parse_pci_address(addr):
 	addr = addr.strip()
@@ -139,26 +153,26 @@ help_ex = '''examples:
 
 
 def popen(cmd, **kwargs):
-	log.debug("+ %s", shlex.join(cmd))
+	app_log.debug("+ %s", shlex.join(cmd))
 	return subprocess.Popen(cmd, text=True, **kwargs)
 
 
 def get_device_name(device):
-	cmd = ["lspci", "-s", device, "-nn"]
+	cmd = ["lspci", "-s", device.pci_addr]#, "-nn"]
 	p = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	(stdout, stderr) = p.communicate()
 	if stderr:
-		log.error(stderr)
+		app_log.error(stderr)
 	return stdout.splitlines()[0]
 
 
 def read_all_bytes(device):
 	all_bytes = bytearray()
-	cmd = ["lspci", "-s", device, "-xxx"]
+	cmd = ["lspci", "-s", device.pci_addr, "-xxx"]
 	p = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	(stdout, stderr) = p.communicate()
 	if stderr:
-		log.error(stderr)
+		app_log.error(stderr)
 
 	row_pattern = re.compile(r"^([0-9a-fA-F]{2}):((?:\s+[0-9a-fA-F]{2}){1,16})\s*$")
 	for line in stdout.splitlines():
@@ -197,9 +211,9 @@ def format_aspm(byte):
 	)
 
 
-def find_link_control_byte(bytes, pos):
+def find_link_control_byte(device, bytes, pos):
 	capability_pointer = bytes[pos]
-	log.debug(
+	device.logger.debug(
 		f"Start at [0x{capability_pointer:02x}] (from capabilities pointer 0x{pos:02x})"
 	)
 	link_control_pos = None
@@ -207,13 +221,18 @@ def find_link_control_byte(bytes, pos):
 	while capability_pointer:
 		capability_id = bytes[capability_pointer]
 		next_pointer = bytes[capability_pointer + 1]
-		log.debug(
+		device.logger.debug(
 			f"Capability [0x{capability_pointer:02x}]: 0x{capability_id:02x} = {capability_name(capability_id)}"
 		)
 		if capability_id == PCICapabilityID.PCI_EXPRESS:
 			link_control_pos = capability_pointer + PCI_EXPRESS_LINK_CONTROL_OFFSET
-			log.debug(
-				f"PCIe Link Control register found: [0x{capability_pointer:02x}] + 0x{PCI_EXPRESS_LINK_CONTROL_OFFSET:02x} = [0x{link_control_pos:02x}]"
+			device.logger.debug(
+				f"LnkCtl register found: [0x{capability_pointer:02x}] + 0x{PCI_EXPRESS_LINK_CONTROL_OFFSET:02x} = [0x{link_control_pos:02x}]"
+			)
+			link_control_bits = bytes[link_control_pos]
+			aspm_bits = int(bytes[link_control_pos]) & ASPM_CONTROL_MASK
+			device.logger.debug(
+				f"LnkCtl register value: 0x{link_control_bits}, ASPM bits: 0b{aspm_bits:02b}"
 			)
 			return link_control_pos
 
@@ -223,49 +242,48 @@ def find_link_control_byte(bytes, pos):
 
 
 def patch_byte(device, position, value):
-	cmd = ["setpci", "-s", device,
+	cmd = ["setpci", "-s", device.pci_addr,
 		f"{hex(position)}.B={hex(value)}"]
 	p = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	stdout, stderr = p.communicate()
 	if p.returncode:
 		message = stderr.strip() if stderr else stdout.strip()
-		log.warning(f"  Warning: setpci failed for {device}: {message or 'unknown error'}")
+		device.logger.warning(f"  Warning: setpci failed for {device.pci_addr}: {message or 'unknown error'}")
 		return False
 	return True
 
 
-def patch_device(addr, mode):
-	endpoint_bytes = read_all_bytes(addr)
-	link_control_pos = find_link_control_byte(endpoint_bytes, PCI_CAPABILITIES_POINTER)
+def patch_device(device, mode):
+	endpoint_bytes = read_all_bytes(device)
+	link_control_pos = find_link_control_byte(device, endpoint_bytes, PCI_CAPABILITIES_POINTER)
 
-	log.info(f"  Device {addr} is currently set to {format_aspm(endpoint_bytes[link_control_pos])}")
+	device.logger.info(f"Device is currently set to {format_aspm(endpoint_bytes[link_control_pos])}")
 
 	if int(endpoint_bytes[link_control_pos]) & ASPM_CONTROL_MASK != mode.value:
-		log.info(f"  Changing ASPM setting to {mode.name}...")
+		device.logger.info(f"Changing ASPM setting to {mode.name}...")
 		patched_byte = int(endpoint_bytes[link_control_pos])
 		patched_byte = patched_byte >> 2
 		patched_byte = patched_byte << 2
 		patched_byte = patched_byte | mode.value
 
-		if not patch_byte(addr, link_control_pos, patched_byte):
+		if not patch_byte(device, link_control_pos, patched_byte):
 			return
-		new_bytes = read_all_bytes(addr)
+		new_bytes = read_all_bytes(device)
 		actual = int(new_bytes[link_control_pos]) & ASPM_CONTROL_MASK
-		log.info(
-			f"  ASPM setting after update: {format_aspm(new_bytes[link_control_pos])}"
+		device.logger.info(
+			f"ASPM setting after update: {format_aspm(new_bytes[link_control_pos])}"
 		)
 		if actual != mode.value:
-			log.warning(
-				f"  Warning: ASPM setting did not stick on {addr}; expected {mode.name}, got {format_aspm(new_bytes[link_control_pos])}"
+			device.logger.warning(
+				f"Warning: ASPM setting did not stick: expected {mode.name}, got {format_aspm(new_bytes[link_control_pos])}"
 			)
 
 
 def set_device(device, mode):
-	print(f"Checking {device.pci_addr}:")
 	if not device.supports_aspm:
-		print(f"  Device {device.pci_addr} has no ASPM capability; skipping.")
+		device.logger.info(f"Device has no ASPM capability; skipping.")
 		return
-	patch_device(device.pci_addr, mode)
+	patch_device(device, mode)
 
 
 def string_to_aspm(input):
@@ -371,7 +389,8 @@ def main():
 	parser.add_argument(
 		"-s",
 		"--set",
-		choices=('auto', 'disable', 'L0s', 'L1', 'L0s_AND_L1'),
+		type=str.lower,
+		choices=('auto', 'disable', 'l0s', 'l1', 'l0s_and_l1'),
 		help="Set ASPM mode, auto will set according to device's reported capability. Combine with -d to specify a particular device to apply the setting to.")
 	parser.add_argument(
 		"-v",
@@ -380,17 +399,19 @@ def main():
 		help="Verbose output when setting.")
 	args = parser.parse_args()
 	
-	if args.verbose:
-		log.basicConfig(format="%(message)s", level=log.DEBUG)
-	else:
-		log.basicConfig(format="%(message)s", level=log.INFO)
+	handler = log.StreamHandler()
+	handler.setFormatter(PrefixFormatter())
+	root_log = log.getLogger()
+	root_log.handlers.clear()
+	root_log.addHandler(handler)
+	root_log.setLevel(log.DEBUG if args.verbose else log.INFO)
 	
 	if args.device:
 		selected_device = identify_device(args.device)
 		if selected_device:
 			dev_list = [selected_device]
 		else:
-			print(f"No device found with address: {args.device}")
+			app_log.error(f"No device found with address: {args.device}")
 			exit()
 	else:
 		# Get the details of all devices on the system only when listing or setting all.
@@ -399,6 +420,12 @@ def main():
 	# Command to set the ASPM bits
 	if args.set:
 		for device in dev_list:
+			if not device.supports_aspm:
+				if args.device:
+					app_log.error(f"No ASPM capability, skipping: {device.name}")
+					exit()
+				continue
+			app_log.info(f"Checking {device.name}")
 			if args.set.lower() == 'auto':
 				set_device(device, device.cap)
 			if args.set.lower() == 'disable':
