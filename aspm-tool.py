@@ -5,23 +5,12 @@ import signal
 import subprocess
 import argparse
 import re
-import logging as log
+import logging
 from enum import Enum, IntEnum
 from dataclasses import dataclass
 import traceback
 
 from typing import Optional
-
-APP_LOGGER_NAME = "aspm-tool"
-app_log = log.getLogger(APP_LOGGER_NAME)
-
-
-class PrefixFormatter(log.Formatter):
-	def format(self, record):
-		if record.name == APP_LOGGER_NAME or record.name == "root":
-			return f"{record.getMessage()}"
-		return f"{record.name}: {record.getMessage()}"
-
 
 class ASPM(Enum):
 	ASPM_DISABLED = 0b00
@@ -101,7 +90,7 @@ if SIGINFO:
 @dataclass
 class Device:
 	domain: str
-	addr: str
+	address: str
 	path: str
 	name: str
 	class_name: str = ""
@@ -112,16 +101,19 @@ class Device:
 	device_id: str = ""
 	cap: ASPM = ASPM.ASPM_DISABLED
 	mode: ASPM = ASPM.ASPM_DISABLED
-	supports_aspm: bool = False
+	has_lnkcap: bool = False
 
 	@property
-	def pci_addr(self):
-		return f"{self.domain}:{self.addr}"
+	def full_address(self):
+		return f"{self.domain}:{self.address}"
 
 	@property
 	def logger(self):
-		return log.getLogger(self.pci_addr)
+		return logging.getLogger(self.full_address)
 
+logging.basicConfig(format='%(asctime)s - %(name)s [%(funcName)s] %(message)s',
+					datefmt='%d/%m/%Y %H:%M:%S')
+app_logger = logging.getLogger("aspm-tool.py")
 
 def parse_pci_address(addr):
 	addr = addr.strip()
@@ -159,28 +151,15 @@ help_ex = '''examples:
 
 '''
 
-
-def popen(cmd, **kwargs):
-	app_log.debug("+ %s", shlex.join(cmd))
-	return subprocess.Popen(cmd, text=True, **kwargs)
-
-
-def get_device_name(device: Device):
-	cmd = ["lspci", "-s", device.pci_addr]
-	p = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-	(stdout, stderr) = p.communicate()
-	if stderr:
-		app_log.error(stderr)
-	return stdout.splitlines()[0]
-
-
-def read_all_bytes(device: Device):
+def read_dev_regs(device: Device):
+	logger = device.logger
 	all_bytes = bytearray()
-	cmd = ["lspci", "-s", device.pci_addr, "-xxx"]
-	p = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	cmd = ["lspci", "-s", device.full_address, "-xxx"]
+	logger.debug(shlex.join(cmd))
+	p = subprocess.Popen(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	(stdout, stderr) = p.communicate()
 	if stderr:
-		app_log.error(stderr)
+		logger.error(stderr)
 
 	row_pattern = re.compile(r"^([0-9a-fA-F]{2}):((?:\s+[0-9a-fA-F]{2}){1,16})\s*$")
 	for line in stdout.splitlines():
@@ -197,8 +176,8 @@ def read_all_bytes(device: Device):
 		all_bytes[row_offset:end] = row_bytes
 
 	if len(all_bytes) < 256:
-		print(f"Expected 256 bytes, only got {len(all_bytes)} bytes!")
-		print("Are you running this as root?")
+		logger.error(f"Expected 256 bytes, only got {len(all_bytes)} bytes!")
+		logger.error("Are you running this as root?")
 		exit()
 	return all_bytes
 
@@ -215,13 +194,14 @@ def format_aspm(byte):
 	mode = ASPM(aspm_control)
 	return (
 		f"{mode.name} "
-		f"(hex 0x{aspm_control:02x}, binary 0b{aspm_control:02b})"
+		f"(0x{aspm_control:02x}=0b{aspm_control:02b})"
 	)
 
 
-def find_link_control_byte(device: Device, bytes, pos):
+def find_link_ctl(device: Device, bytes, pos):
 	capability_pointer = bytes[pos]
-	device.logger.debug(
+	logger = device.logger
+	logger.debug(
 		f"Start at [0x{capability_pointer:02x}] (from capabilities pointer 0x{pos:02x})"
 	)
 	link_control_pos = None
@@ -229,17 +209,17 @@ def find_link_control_byte(device: Device, bytes, pos):
 	while capability_pointer:
 		capability_id = bytes[capability_pointer]
 		next_pointer = bytes[capability_pointer + 1]
-		device.logger.debug(
+		logger.debug(
 			f"Capability [0x{capability_pointer:02x}]: 0x{capability_id:02x} = {capability_name(capability_id)}"
 		)
 		if capability_id == PCICapabilityID.PCI_EXPRESS:
 			link_control_pos = capability_pointer + PCI_EXPRESS_LINK_CONTROL_OFFSET
-			device.logger.debug(
+			logger.debug(
 				f"LnkCtl register found: [0x{capability_pointer:02x}] + 0x{PCI_EXPRESS_LINK_CONTROL_OFFSET:02x} = [0x{link_control_pos:02x}]"
 			)
 			link_control_bits = bytes[link_control_pos]
 			aspm_bits = int(bytes[link_control_pos]) & ASPM_CONTROL_MASK
-			device.logger.debug(
+			logger.debug(
 				f"LnkCtl register value: 0x{link_control_bits}, ASPM bits: 0b{aspm_bits:02b}"
 			)
 			return link_control_pos
@@ -250,30 +230,38 @@ def find_link_control_byte(device: Device, bytes, pos):
 
 
 def patch_byte(device: Device, position, value):
-	cmd = ["setpci", "-s", device.pci_addr,
-		f"{hex(position)}.B={hex(value)}"]
-	p = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	logger = device.logger
+
+	cmd = ["setpci", "-s", device.full_address, f"{hex(position)}.B={hex(value)}"]
+	logger.debug(shlex.join(cmd))
+	p = subprocess.Popen(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	stdout, stderr = p.communicate()
 	if p.returncode:
 		message = stderr.strip() if stderr else stdout.strip()
-		device.logger.warning(f"  Warning: setpci failed for {device.pci_addr}: {message or 'unknown error'}")
+		logger.warning(
+            f"Warning: setpci failed for {device.full_address}: {message or 'unknown error'}")
 		return False
 	return True
 
 
 def patch_device(device: Device, mode: ASPM):
-	endpoint_bytes = read_all_bytes(device)
-	link_control_pos = find_link_control_byte(device, endpoint_bytes, PCI_CAPABILITIES_POINTER)
+	logger = device.logger
+	if not device.has_lnkcap:
+		return  # should already have been logged
+
+	endpoint_bytes = read_dev_regs(device)
+	link_control_pos = find_link_ctl(device, endpoint_bytes, PCI_CAPABILITIES_POINTER)
 
 	link_control_value = endpoint_bytes[link_control_pos]
 	aspm_value = link_control_value & ASPM_CONTROL_MASK
 
+
 	if aspm_value == mode.value:
-		device.logger.info(f"Device is already set to {format_aspm(link_control_value)}")
+		logger.info(f"ASPM setting is already {format_aspm(link_control_value)}")
 
 	else:
-		device.logger.info(f"Device is currently set to {format_aspm(link_control_value)}")
-		device.logger.info(f"Changing ASPM setting to {mode.name}...")
+		logger.info(f"ASPM setting is currently {format_aspm(link_control_value)}")
+		logger.info(f"Changing ASPM setting to {mode.name}...")
 		patched_byte = int(endpoint_bytes[link_control_pos])
 		patched_byte = patched_byte >> 2
 		patched_byte = patched_byte << 2
@@ -281,22 +269,15 @@ def patch_device(device: Device, mode: ASPM):
 
 		if not patch_byte(device, link_control_pos, patched_byte):
 			return
-		new_bytes = read_all_bytes(device)
+		new_bytes = read_dev_regs(device)
 		actual = int(new_bytes[link_control_pos]) & ASPM_CONTROL_MASK
-		device.logger.info(
+		logger.info(
 			f"ASPM setting after update: {format_aspm(new_bytes[link_control_pos])}"
 		)
 		if actual != mode.value:
-			device.logger.warning(
+			logger.warning(
 				f"Warning: ASPM setting did not stick: expected {mode.name}, got {format_aspm(new_bytes[link_control_pos])}"
 			)
-
-
-def set_device(device: Device, mode: ASPM):
-	if not device.supports_aspm:
-		device.logger.info(f"Device has no ASPM capability; skipping.")
-		return
-	patch_device(device, mode)
 
 
 def string_to_aspm(input):
@@ -310,8 +291,8 @@ def string_to_aspm(input):
 
 
 def parse_capability(device: Device, output_text: str) -> Device:
-	device.supports_aspm = "LnkCap:" in output_text
-	if not device.supports_aspm:
+	device.has_lnkcap = "LnkCap:" in output_text
+	if not device.has_lnkcap:
 		device.cap = ASPM.ASPM_DISABLED
 		device.mode = ASPM.ASPM_DISABLED
 		return device
@@ -375,19 +356,19 @@ def parse_lspci_machine_friendly_line(line) -> Optional[Device]:
 	# -mm ignores -PP and with -D prints DDDD:bb:dd.f addresses.
 	# Accept slash paths too so the parser is robust for callers that
 	# combine machine output with -PP or pass saved output.
-	(domain, addr) = parse_pci_address(path)
-	if re.fullmatch(rf"({HEX}{{4,}}):({HEX}{{2}}):({HEX}{{2}})\.({HEX})", addr):
-		domain, addr = addr.split(':', 1)
-	elif re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.({HEX})", addr):
-		domain, addr = addr.split(':', 1)
-	path = f"{domain}:{addr}"
+	(domain, bdf) = parse_pci_address(path)
+	if re.fullmatch(rf"({HEX}{{4,}}):({HEX}{{2}}):({HEX}{{2}})\.({HEX})", bdf):
+		domain, bdf = bdf.split(':', 1)
+	elif re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.({HEX})", bdf):
+		domain, bdf = bdf.split(':', 1)
+	path = f"{domain}:{bdf}"
 	class_text, class_id = parse_lspci_quoted_identifier(fields[1])
 	vendor_text, vendor_id = parse_lspci_quoted_identifier(fields[2])
 	device_text, device_id = parse_lspci_quoted_identifier(fields[3])
 
 	return Device(
 		domain=domain,
-		addr=addr,
+		address=bdf,
 		path=path,
 		name=f"{vendor_text} {device_text}".strip(),
 		class_name=class_text,
@@ -426,20 +407,24 @@ def verbose_blocks_by_address(output):
 def identify_devices():
 	machine_devices: dict[str, Device] = {}
 
-	p = popen(["lspci", "-Dnnmm"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	cmd = ["lspci", "-Dnnmm"]
+	app_logger.debug(shlex.join(cmd))
+	p = subprocess.Popen(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	machine_friendly_output, errs = p.communicate()
 	if errs:
-		app_log.debug(errs)
+		app_logger.warning(errs)
 
 	for line in machine_friendly_output.splitlines():
 		device = parse_lspci_machine_friendly_line(line)
 		if device is not None:
-			machine_devices[device.pci_addr] = device
+			machine_devices[device.full_address] = device
 
-	p = popen(["lspci", "-DPPnnvv"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	cmd = ["lspci", "-DPPnnvv"]
+	app_logger.debug(shlex.join(cmd))
+	p = subprocess.Popen(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	verbose_output, errs = p.communicate()
 	if errs:
-		app_log.debug(errs)
+		app_logger.warning(errs)
 
 	devices = {}
 	verbose_blocks = verbose_blocks_by_address(verbose_output)
@@ -459,15 +444,19 @@ def identify_device(address: str) -> Optional[Device]:
 		domain, addr = addr.split(':', 1)
 	selector = f"{domain}:{addr}"
 
-	p = popen(["lspci", "-Dnnmm", "-s", selector], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	cmd = ["lspci", "-Dnnmm", "-s", selector]
+	app_logger.debug(shlex.join(cmd))
+	p = subprocess.Popen(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	machine_output, errs = p.communicate()
 	if errs:
-		app_log.debug(errs)
+		app_logger.warning(errs)
 
-	p = popen(["lspci", "-DPPnnvv", "-s", selector], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	cmd = ["lspci", "-DPPnnvv", "-s", selector]
+	app_logger.debug(shlex.join(cmd))
+	p = subprocess.Popen(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	verbose_output, errs = p.communicate()
 	if errs:
-		app_log.debug(errs)
+		app_logger.warning(errs)
 
 	pci_addr = f"{domain.lower()}:{addr.lower()}"
 	device = parse_lspci_machine_friendly_line(machine_output.strip())
@@ -500,49 +489,43 @@ def main():
 		action="store_true",
 		help="Verbose output when setting.")
 	args = parser.parse_args()
-	
-	handler = log.StreamHandler()
-	handler.setFormatter(PrefixFormatter())
-	root_log = log.getLogger()
-	root_log.handlers.clear()
-	root_log.addHandler(handler)
-	root_log.setLevel(log.DEBUG if args.verbose else log.INFO)
-	
+
+	logging.getLogger().setLevel(logging.DEBUG if args.verbose else logging.INFO)
+
 	if args.device:
 		selected_device = identify_device(args.device)
 		if selected_device:
 			dev_list = [selected_device]
 		else:
-			app_log.error(f"No device found with address: {args.device}")
+			print(f"No device found with address: {args.device}")
 			exit()
 	else:
 		# Get the details of all devices on the system only when listing or setting all.
 		devices_by_address = identify_devices()
 		dev_list = list(devices_by_address.values())
-	
+
 	# Command to set the ASPM bits
 	if args.set:
 		for device in dev_list:
-			if not device.supports_aspm:
-				app_log.error(f"Skipping non-ASPM device: {device.domain}:{device.addr}: ({device.device_name})")
+			modes = {
+				'auto': device.cap,
+				'disable': ASPM.ASPM_DISABLED,
+				'l0s': ASPM.L0s,
+				'l1': ASPM.L1,
+				'l0s_and_l1': ASPM.L0s_AND_L1,
+			}
+			if device.has_lnkcap:
+				device.logger.info(f'Patching "{device.device_name}"')
+			else:
+				device.logger.warning(f'Skipping "{device.device_name}" -- no LnkCap')
 				continue
-			app_log.info(f"Checking {device.domain}:{device.addr} ({device.device_name})")
-			if args.set.lower() == 'auto':
-				set_device(device, device.cap)
-			if args.set.lower() == 'disable':
-				set_device(device, ASPM.ASPM_DISABLED)
-			if args.set.lower() == 'l0s':
-				set_device(device, ASPM.L0s)
-			if args.set.lower() == 'l1':
-				set_device(device, ASPM.L1)
-			if args.set.lower() == 'l0s_and_l1':
-				set_device(device, ASPM.L0s_AND_L1)
+			patch_device(device, modes[args.set])
 	else:
 		# Just print
 		for device in dev_list:
-			print(f"{device.domain}:{device.addr} {device.name}")
+			print(f"{device.full_address} {device.name}")
 			print(f"\tPath: {device.path}")
-			if (device.supports_aspm):
+			if (device.has_lnkcap):
 				print(f"\tCapable: {device.cap.name}")
 				print(f"\tCurrent: {device.mode.name}")
 			else:
