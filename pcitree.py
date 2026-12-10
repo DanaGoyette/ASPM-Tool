@@ -30,6 +30,10 @@ IOMMU_GROUP_RE = re.compile(r"\bIOMMU group:\s*(\d+)\b")
 KERNEL_DRIVER_RE = re.compile(
     r"^Kernel driver in use:\s*([A-Za-z0-9_.+-]+)\s*$"
 )
+WINDOWS_DRIVER_RE = re.compile(
+    r"^Driver in use:\s*([A-Za-z]:\\[^\r\n]+\\([A-Za-z0-9_.+-]+))\s*$",
+    re.IGNORECASE,
+)
 DRIVER_NAMES_TO_IGNORE = {"pcieport"}
 GENERATION_BY_SPEED = {
     "2.5": 1,
@@ -51,6 +55,7 @@ class Device:
     aspm: str | None = None
     iommu_group: str | None = None
     driver: str | None = None
+    driver_path: str | None = None
     has_bus_info: bool = False
 
     @property
@@ -163,6 +168,7 @@ def _parse_device(
     enabled_aspm: set[str] = set()
     iommu_group = None
     driver = None
+    driver_path = None
     has_bus_info = False
 
     for line in body_lines:
@@ -192,8 +198,14 @@ def _parse_device(
             has_bus_info = True
         if driver is None:
             match = KERNEL_DRIVER_RE.fullmatch(stripped)
-            if match and match.group(1) not in DRIVER_NAMES_TO_IGNORE:
-                driver = match.group(1)
+            if match:
+                if match.group(1) not in DRIVER_NAMES_TO_IGNORE:
+                    driver = match.group(1)
+            else:
+                match = WINDOWS_DRIVER_RE.fullmatch(stripped)
+                if match:
+                    driver_path = match.group(1)
+                    driver = match.group(2)
 
     if not supported_aspm:
         # Normally LnkCap and LnkCtl appear together. Fall back to
@@ -233,6 +245,7 @@ def _parse_device(
         aspm=f"ASPM: {aspm}" if aspm else None,
         iommu_group=iommu_group,
         driver=driver,
+        driver_path=driver_path,
         has_bus_info=has_bus_info,
     )
 
@@ -298,7 +311,10 @@ def render_tree(
                         + "   "
                     )
                 if device.driver is not None:
-                    output.append(f"{detail_prefix}Driver: {device.driver}")
+                    if verbosity >= 1 and device.driver_path is not None:
+                        output.append(f"{detail_prefix}Driver: {device.driver_path}")
+                    else:
+                        output.append(f"{detail_prefix}Driver: {device.driver}")
                 if verbosity >= 1 and device.iommu_group is not None:
                     output.append(
                         f"{detail_prefix}IOMMU group: {device.iommu_group}"

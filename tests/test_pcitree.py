@@ -121,6 +121,23 @@ class PciTreeTests(unittest.TestCase):
             ],
         )
 
+    def test_windows_driver_in_use_line(self):
+        devices = parse_lspci_output(
+            r"""\
+0000:7b:00.0 USB controller: Advanced Micro Devices, Inc. [AMD] Raphael/Granite Ridge USB 2.0 xHCI (prog-if 00 [UHCI])
+        Subsystem: ASRock Incorporation Device 15b6
+        Region 0: Memory at df400000 (32-bit, non-prefetchable) [size=1M]
+        Driver in use: C:\WINDOWS\System32\drivers\USBXHCI.SYS
+""",
+            verbosity=0,
+        )
+
+        self.assertEqual(len(devices), 1)
+        self.assertEqual(devices[0].driver, "USBXHCI.SYS")
+        self.assertEqual(devices[0].driver_path, r"C:\WINDOWS\System32\drivers\USBXHCI.SYS")
+        self.assertIn("Driver: USBXHCI.SYS", render_tree(devices))
+        self.assertIn(r"Driver: C:\WINDOWS\System32\drivers\USBXHCI.SYS", render_tree(devices, verbosity=1))
+
     def test_multiple_domains_and_bus_paths(self):
         devices = parse_lspci_output(SAMPLE, verbosity=0)
         output = render_tree(devices, verbosity=1)
