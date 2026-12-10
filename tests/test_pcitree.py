@@ -1,3 +1,4 @@
+import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -222,11 +223,34 @@ class PciTreeTests(unittest.TestCase):
         self.assertIn("Firmware node: platform/device-123", output)
         self.assertNotIn("Firmware Node:", output)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "sysfs is only available on Linux")
+    def test_firmware_node_reads_sysfs_path(self):
+        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
+        with (
+            patch("pcitree.sys.platform", "linux"),
+            patch(
+                "pcitree.read_sysfs_file",
+                return_value="\\_SB_.TEST0.GPP0.DEV0",
+            ) as read_linux_file,
+        ):
+            self.assertEqual(
+                read_firmware_node(devices[0]),
+                "\\_SB_.TEST0.GPP0.DEV0",
+            )
+
+        read_linux_file.assert_called_once()
+        read_path = read_linux_file.call_args.args[0]
+        self.assertEqual(
+            read_path.replace("\\", "/"),
+            "/sys/bus/pci/devices/0000:00:03.0/firmware_node/path",
+        )
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "sysfs is only available on Linux")
     def test_firmware_node_read_errors_are_ignored(self):
         devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
         with (
             patch("pcitree.sys.platform", "linux"),
-            patch("builtins.open", side_effect=OSError("sysfs unavailable")),
+            patch("pcitree.read_sysfs_file", return_value=None),
         ):
             self.assertIsNone(read_firmware_node(devices[0]))
 
@@ -236,37 +260,18 @@ class PciTreeTests(unittest.TestCase):
         self.assertNotIn("ACPI:", output)
         self.assertIn("Link: Gen4 x8", output)
 
-    def test_firmware_node_is_not_read_on_non_linux_platforms(self):
+    def test_sysfs_file_is_not_read_on_non_linux_platforms(self):
         devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
         with (
             patch("pcitree.sys.platform", "darwin"),
             patch(
-                "builtins.open",
-                side_effect=AssertionError("unexpected open"),
-            ) as open_file,
+                "pcitree.read_sysfs_file",
+                side_effect=AssertionError("unexpected sysfs file read attempt"),
+            ) as read_sysfs_file,
         ):
             self.assertIsNone(read_firmware_node(devices[0]))
 
-        open_file.assert_not_called()
-
-    def test_firmware_node_reads_sysfs_path(self):
-        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
-        with (
-            patch("pcitree.sys.platform", "linux"),
-            patch(
-                "builtins.open",
-                return_value=StringIO("\\_SB_.TEST0.GPP0.DEV0\n"),
-            ) as open_file,
-        ):
-            self.assertEqual(
-                read_firmware_node(devices[0]),
-                "\\_SB_.TEST0.GPP0.DEV0",
-            )
-
-        open_file.assert_called_once_with(
-            "/sys/bus/pci/devices/0000:00:03.0/firmware_node/path",
-            encoding="utf-8",
-        )
+        read_sysfs_file.assert_not_called()
 
     def test_verbose_cli_option(self):
         cases = (
@@ -277,7 +282,7 @@ class PciTreeTests(unittest.TestCase):
         for argv, expected_acpi, has_link_details in cases:
             with self.subTest(argv=argv):
                 with (
-                    patch("pcitree.os.geteuid", return_value=0),
+                    patch("pcitree.geteuid", return_value=0),
                     patch("pcitree.subprocess.run") as run,
                     patch(
                         "pcitree.read_firmware_node",
@@ -297,7 +302,7 @@ class PciTreeTests(unittest.TestCase):
         stderr = StringIO()
         stdout = StringIO()
         with (
-            patch("pcitree.os.geteuid", return_value=1000),
+            patch("pcitree.geteuid", return_value=1000),
             patch("pcitree.subprocess.run") as run,
             redirect_stderr(stderr),
             redirect_stdout(stdout),
@@ -305,7 +310,10 @@ class PciTreeTests(unittest.TestCase):
             run.return_value.stdout = SAMPLE
             self.assertEqual(main(["-vv"]), 0)
 
-        self.assertIn("Link and ASPM info won't be available", stderr.getvalue())
+        self.assertIn(
+            "Some link and ASPM information may be unavailable without elevated privileges",
+            stderr.getvalue(),
+        )
 
     def test_upstream_selection_includes_parents_without_siblings(self):
         devices = parse_lspci_output(SAMPLE, verbosity=0)

@@ -11,7 +11,11 @@ import sys
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:
+    from typing import Callable
+geteuid:  Callable[[], int] | None = getattr(os, "geteuid", None)
 
 ADDRESS_RE = re.compile(
     r"^(?:(?P<domain>[0-9a-fA-F]{4}):)?"
@@ -69,21 +73,26 @@ def _clean_description(description: str) -> str:
     return re.sub(r"\s+\(prog-if [^)]*\)$", "", description)
 
 
-def read_firmware_node(device: Device) -> str | None:
+def read_sysfs_file(device: Device, *path_parts: str) -> str | None:
     if not sys.platform.startswith("linux"):
-        return None
-    path = os.path.join(
+            return None
+    full_path = os.path.join(
         "/sys/bus/pci/devices",
         f"{device.domain}:{device.address}",
-        "firmware_node",
-        "path",
+        *path_parts
     )
     try:
-        with open(path, encoding="utf-8") as firmware_node:
-            value = firmware_node.read().strip()
+        with open(full_path) as f:
+            value = f.read().strip()
     except OSError:
         return None
     return value or None
+
+
+def read_firmware_node(device: Device) -> str | None:
+    if not sys.platform.startswith("linux"):
+        return None
+    return read_sysfs_file(device, "firmware_node", "path")
 
 
 def _iter_device_blocks(output: str) -> Iterator[tuple[str, list[str]]]:
@@ -410,9 +419,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.verbose >= 2 and os.geteuid() != 0:
+    if args.verbose >= 2 and geteuid is not None and geteuid() != 0:
         print(
-            "pcitree.py: Warning: Link and ASPM info won't be available unless run as root",
+            "pcitree.py: Warning: Some link and ASPM information may be unavailable without elevated privileges",
             file=sys.stderr,
         )
 
