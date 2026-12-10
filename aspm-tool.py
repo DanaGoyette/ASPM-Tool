@@ -151,7 +151,7 @@ if SIGINFO:
 
 	signal.signal(SIGINFO, siginfo_handler)
 
-@dataclass
+@dataclass(frozen=True)
 class Device:
     domain: str
     address: str
@@ -164,6 +164,9 @@ class Device:
     vendor_id: str = ""
     device_name: str = ""
     device_id: str = ""
+    has_lnkcap: bool = False
+    cap: ASPM = ASPM.ASPM_DISABLED
+    mode: ASPM = ASPM.ASPM_DISABLED
 
     @property
     def full_address(self):
@@ -174,16 +177,10 @@ class Device:
         return logging.getLogger(self.full_address)
 
     def __post_init__(self):
-		# force lowercase values for IDs
-        self.class_id = self.class_id.lower()
-        self.vendor_id = self.vendor_id.lower()
-        self.device_id = self.device_id.lower()
-
-    def __setattr__(self, name, value):
-        if name in {"class_id", "vendor_id", "device_id"}:
-			# force lowercase values for IDs
-            value = value.lower()
-        super().__setattr__(name, value)
+        for field_name in ("class_id", "vendor_id", "device_id"):
+            value = getattr(self, field_name)
+            if value != value.lower():
+                raise ValueError(f"{field_name} must be lowercase")
 
 logging.basicConfig(format='%(asctime)s - %(name)s [%(funcName)s] %(message)s',
 					datefmt='%d/%m/%Y %H:%M:%S')
@@ -380,21 +377,26 @@ def string_to_aspm(input):
 	return ASPM.ASPM_DISABLED
 
 
-def parse_capability(device: Device, output_text: str) -> Device:
-	device.has_lnkcap = "LnkCap:" in output_text
-	if not device.has_lnkcap:
-		device.cap = ASPM.ASPM_DISABLED
-		device.mode = ASPM.ASPM_DISABLED
-		return device
+def parse_capability(output_text: str) -> tuple[bool, ASPM, ASPM]:
+	has_lnkcap = "LnkCap:" in output_text
+	if not has_lnkcap:
+		return False, ASPM.ASPM_DISABLED, ASPM.ASPM_DISABLED
 	cap_pattern = r', ASPM.*?,'
 	cap_match = re.search(cap_pattern, output_text)
 	state_pattern = r'LnkCtl:\s*ASPM.*?;'
 	state_match = re.search(state_pattern, output_text)
-	if state_match:
-		device.mode = string_to_aspm(state_match.group())
-	if cap_match:
-		device.cap = string_to_aspm(cap_match.group())
-	return device
+	if cap_match is None or state_match is None:
+		missing = []
+		if cap_match is None:
+			missing.append("LnkCap ASPM")
+		if state_match is None:
+			missing.append("LnkCtl ASPM")
+		raise ValueError(f"Could not parse {' and '.join(missing)} from device output")
+	return (
+		has_lnkcap,
+		string_to_aspm(cap_match.group()),
+		string_to_aspm(state_match.group()),
+	)
 
 
 def split_lspci_blocks(output: str):
@@ -430,44 +432,64 @@ def parse_lspci_quoted_identifier(value) -> tuple[str, str]:
 	return value, ""
 
 
-def parse_lspci_machine_friendly_line(line) -> Optional[Device]:
+def create_device_from_lspci(
+	machine_friendly_line: str,
+	verbose_block: str = "",
+	path_override: Optional[str] = None,
+) -> Optional[Device]:
 	"""
-	Parse a line from lspci -DPPnnmm output into a Device object.
+	Create a Device by combining a line from lspci -Dnnmm and the block from lspci -DPPnnvv.
 	0000:00:00.0 "Host bridge [0600]" "Intel Corporation [8086]" "Xeon E7 v2/Xeon E5 v2/Core i7 DMI2 [0e00]" -r04 -p00 "Intel Corporation [8086]" "Device [7270]"
+	        Subsystem: Intel Corporation Device [8086:3021]
+			...
 	"""
 	try:
-		fields = shlex.split(line)
+		fields = shlex.split(machine_friendly_line)
 	except ValueError:
 		return None
 	if len(fields) < 4:
 		return None
 
-	path = fields[0]
+	machine_path = fields[0]
 	# -mm ignores -PP and with -D prints DDDD:bb:dd.f addresses.
 	# Accept slash paths too so the parser is robust for callers that
 	# combine machine output with -PP or pass saved output.
-	(domain, bdf) = parse_pci_address(path)
+	(domain, bdf) = parse_pci_address(machine_path)
 	if re.fullmatch(rf"({HEX}{{4,}}):({HEX}{{2}}):({HEX}{{2}})\.({HEX})", bdf):
 		domain, bdf = bdf.split(':', 1)
 	elif re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.({HEX})", bdf):
 		domain, bdf = bdf.split(':', 1)
-	path = f"{domain}:{bdf}"
+	device_path = f"{domain}:{bdf}"
 	class_text, class_id = parse_lspci_quoted_identifier(fields[1])
 	vendor_text, vendor_id = parse_lspci_quoted_identifier(fields[2])
 	device_text, device_id = parse_lspci_quoted_identifier(fields[3])
+	has_lnkcap, cap, mode = parse_capability(verbose_block)
 
 	return Device(
 		domain=domain,
 		address=bdf,
-		path=path,
+		path=path_override if path_override is not None else device_path,
 		name=f"{vendor_text} {device_text}".strip(),
 		class_name=class_text,
-		class_id=class_id,
+		class_id=class_id.lower(),
 		vendor_name=vendor_text,
-		vendor_id=vendor_id,
+		vendor_id=vendor_id.lower(),
 		device_name=device_text,
-		device_id=device_id,
+		device_id=device_id.lower(),
+		has_lnkcap=has_lnkcap,
+		cap=cap,
+		mode=mode,
 	)
+
+
+def machine_friendly_line_address(line: str) -> Optional[str]:
+	fields = line.split(maxsplit=1)
+	if not fields:
+		return None
+	domain, bdf = parse_pci_address(fields[0])
+	if re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.{HEX}", bdf):
+		domain, bdf = bdf.split(':', 1)
+	return f"{domain.lower()}:{bdf.lower()}"
 
 
 def verbose_blocks_by_address(output):
@@ -495,7 +517,7 @@ def verbose_blocks_by_address(output):
 
 
 def identify_devices():
-	machine_devices: dict[str, Device] = {}
+	machine_lines: dict[str, str] = {}
 
 	cmd = ["lspci", "-Dnnmm"]
 	app_logger.debug(shlex.join(cmd))
@@ -505,9 +527,9 @@ def identify_devices():
 		app_logger.warning(errs)
 
 	for line in machine_friendly_output.splitlines():
-		device = parse_lspci_machine_friendly_line(line)
-		if device is not None:
-			machine_devices[device.full_address] = device
+		pci_addr = machine_friendly_line_address(line)
+		if pci_addr is not None:
+			machine_lines[pci_addr] = line
 
 	cmd = ["lspci", "-DPPnnvv"]
 	app_logger.debug(shlex.join(cmd))
@@ -519,20 +541,26 @@ def identify_devices():
 	devices = {}
 	verbose_blocks = verbose_blocks_by_address(verbose_output)
 	for pci_addr, verbose_block in verbose_blocks.items():
-		device = machine_devices.get(pci_addr)
-		if device is None:
+		machine_line = machine_lines.get(pci_addr)
+		if machine_line is None:
 			continue
 		header = verbose_block.split("\n", 1)[0]
-		device.path = header.split(None, 1)[0]
-		devices[pci_addr] = parse_capability(device, verbose_block)
+		path = header.split(None, 1)[0]
+		device = create_device_from_lspci(
+			machine_line,
+			verbose_block,
+			path,
+		)
+		if device is not None:
+			devices[pci_addr] = device
 	return devices
 
 
 def identify_device(address: str) -> Optional[Device]:
-	(domain, addr) = parse_pci_address(address)
-	if re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.{HEX}", addr):
-		domain, addr = addr.split(':', 1)
-	selector = f"{domain}:{addr}"
+	(domain, bdf) = parse_pci_address(address)
+	if re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.{HEX}", bdf):
+		domain, bdf = bdf.split(':', 1)
+	selector = f"{domain}:{bdf}"
 
 	cmd = ["lspci", "-Dnnmm", "-s", selector]
 	app_logger.debug(shlex.join(cmd))
@@ -548,13 +576,15 @@ def identify_device(address: str) -> Optional[Device]:
 	if errs:
 		app_logger.warning(errs)
 
-	pci_addr = f"{domain.lower()}:{addr.lower()}"
-	device = parse_lspci_machine_friendly_line(machine_output.strip())
+	pci_addr = f"{domain.lower()}:{bdf.lower()}"
 	verbose_blocks = verbose_blocks_by_address(verbose_output)
 	verbose_block = verbose_blocks.get(pci_addr)
 
-	if device is not None and verbose_block is not None:
-		return parse_capability(device, verbose_block)
+	if verbose_block is not None:
+		return create_device_from_lspci(
+			machine_output.strip(),
+			verbose_block,
+		)
 	return None
 
 
