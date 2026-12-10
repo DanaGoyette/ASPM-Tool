@@ -19,6 +19,70 @@ class ASPM(Enum):
 	L0s_AND_L1 = 0b11
 
 
+# Devices that should not use every ASPM mode claimed by the LnkCap register.
+# Keys are "vendor_id:device_id"; values specify which modes auto may enable.
+# Overrides can only disable a mode, they can't make 'auto' enable a mode
+# the device does not claim to support.
+# The name is descriptive only and is not used in code.
+ASPM_AUTO_OVERRIDES = {
+	"10ec:8126": {
+		"name": "Realtek Semiconductor Co., Ltd. RTL8126 5GbE Controller",
+		"l0s": False,
+		"l1": True,
+	},
+	"1344:51b1": {
+		"name": "Micron Technology Inc 9300 PRO NVMe SSD",
+		"l0s": False,
+		"l1": True,
+	},
+	"1344:51c3": {
+		"name": "Micron Technology Inc 7450 PRO NVMe SSD",
+		"l0s": False,
+		"l1": True,
+	},
+	"1d6a:14c0": {
+		"name": "Aquantia AQC113C NBase-T/IEEE 802.3an Ethernet Controller",
+		"l0s": False,
+		"l1": True,
+	},
+	"8086:0b26": {
+		"name": "Intel Thunderbolt 4 Bridge (Goshen Ridge 2020)",
+		"l0s": False,
+		"l1": True,
+	},
+	"8086:1136": {
+		"name": "Intel Thunderbolt 4 Bridge (Maple Ridge 4C 2020)",
+		"l0s": False,
+		"l1": True,
+	},
+	"8086:1137": {
+		"name": "Intel Thunderbolt 4 NHI (Maple Ridge 4C 2020)",
+		"l0s": False,
+		"l1": True,
+	},
+	"8086:1138": {
+		"name": "Intel Thunderbolt 4 USB Controller (Maple Ridge 4C 2020)",
+		"l0s": False,
+		"l1": True,
+	},
+	"8086:1577": {
+		"name": "Intel DSL6540 Thunderbolt 3 NHI (Alpine Ridge 4C 2015)",
+		"l0s": False,
+		"l1": True,
+	},
+	"8086:1578": {
+		"name": "Intel DSL6540 Thunderbolt 3 Bridge (Alpine Ridge 4C 2015)",
+		"l0s": False,
+		"l1": True,
+	},
+	"8086:15b6": {
+		"name": "Intel DSL6540 USB 3.1 Controller (Alpine Ridge)",
+		"l0s": False,
+		"l1": True,
+	},
+}
+
+
 HEX = r"[0-9a-fA-F]"
 
 # PCI Configuration Space: capabilities pointer in the Type 0/1 header.
@@ -89,27 +153,37 @@ if SIGINFO:
 
 @dataclass
 class Device:
-	domain: str
-	address: str
-	path: str
-	name: str
-	class_name: str = ""
-	class_id: str = ""
-	vendor_name: str = ""
-	vendor_id: str = ""
-	device_name: str = ""
-	device_id: str = ""
-	cap: ASPM = ASPM.ASPM_DISABLED
-	mode: ASPM = ASPM.ASPM_DISABLED
-	has_lnkcap: bool = False
+    domain: str
+    address: str
+    path: str
+    name: str
 
-	@property
-	def full_address(self):
-		return f"{self.domain}:{self.address}"
+    class_name: str = ""
+    class_id: str = ""
+    vendor_name: str = ""
+    vendor_id: str = ""
+    device_name: str = ""
+    device_id: str = ""
 
-	@property
-	def logger(self):
-		return logging.getLogger(self.full_address)
+    @property
+    def full_address(self):
+        return f"{self.domain}:{self.address}"
+
+    @property
+    def logger(self):
+        return logging.getLogger(self.full_address)
+
+    def __post_init__(self):
+		# force lowercase values for IDs
+        self.class_id = self.class_id.lower()
+        self.vendor_id = self.vendor_id.lower()
+        self.device_id = self.device_id.lower()
+
+    def __setattr__(self, name, value):
+        if name in {"class_id", "vendor_id", "device_id"}:
+			# force lowercase values for IDs
+            value = value.lower()
+        super().__setattr__(name, value)
 
 logging.basicConfig(format='%(asctime)s - %(name)s [%(funcName)s] %(message)s',
 					datefmt='%d/%m/%Y %H:%M:%S')
@@ -136,14 +210,14 @@ def parse_pci_address(addr):
 		return '0000', addr
 
 
-help_des = '''View and set PCI device's ASPM settings.
+help_desc = '''View and set PCI device's ASPM settings.
 
 Will print out all device details by default.'''
-help_ex = '''examples:
+help_examples = '''examples:
   List all devices:
   %(prog)s
 
-  Set all devices according to their claimed capability:
+  Set all devices according to their claimed capability, filtered by ASPM_AUTO_OVERRIDES:
   %(prog)s -s auto
 
   Disable ASPM on device with address 00:08.1:
@@ -242,6 +316,22 @@ def patch_byte(device: Device, position, value):
             f"Warning: setpci failed for {device.full_address}: {message or 'unknown error'}")
 		return False
 	return True
+
+
+def auto_aspm_mode(device: Device) -> ASPM:
+	device_key = f"{device.vendor_id}:{device.device_id}"
+	policy = ASPM_AUTO_OVERRIDES.get(device_key)
+	if policy is None:
+		return device.cap
+
+	l0s_allowed = policy.get("l0s", True)
+	l1_allowed = policy.get("l1", True)
+	allowed = ASPM.ASPM_DISABLED.value
+	if l0s_allowed:
+		allowed |= ASPM.L0s.value
+	if l1_allowed:
+		allowed |= ASPM.L1.value
+	return ASPM(device.cap.value & allowed)
 
 
 def patch_device(device: Device, mode: ASPM):
@@ -470,8 +560,8 @@ def identify_device(address: str) -> Optional[Device]:
 
 def main():
 	parser = argparse.ArgumentParser(
-		description=help_des,
-		epilog=help_ex,
+		description=help_desc,
+		epilog=help_examples,
 		formatter_class=argparse.RawTextHelpFormatter)
 	parser.add_argument(
 		"-d",
@@ -508,22 +598,22 @@ def main():
 	if args.set:
 		for device in dev_list:
 			modes = {
-				'auto': device.cap,
+				'auto': auto_aspm_mode(device),
 				'disable': ASPM.ASPM_DISABLED,
 				'l0s': ASPM.L0s,
 				'l1': ASPM.L1,
 				'l0s_and_l1': ASPM.L0s_AND_L1,
 			}
 			if device.has_lnkcap:
-				device.logger.info(f'Patching "{device.device_name}"')
+				device.logger.info(f'Patching: [{device.vendor_id}:{device.device_id}] {device.name}')
 			else:
-				device.logger.warning(f'Skipping "{device.device_name}" -- no LnkCap')
+				device.logger.warning(f'Skipping: [{device.vendor_id}:{device.device_id}] {device.name} -- no LnkCap')
 				continue
 			patch_device(device, modes[args.set])
 	else:
 		# Just print
 		for device in dev_list:
-			print(f"{device.full_address} {device.name}")
+			print(f"{device.full_address} [{device.vendor_id}:{device.device_id}] {device.name}")
 			print(f"\tPath: {device.path}")
 			if (device.has_lnkcap):
 				print(f"\tCapable: {device.cap.name}")

@@ -5,17 +5,18 @@ The tool can set ASPM settings. It can list devices, their current settings, and
 You can also specify PCI devices by their address and mode to force a particular configuration if needed.
 
 #### Warning
-This tool performs writes to your PCI device configuration registers based on parsing of
-lspci output.  Where possible, it's better to use the [sysfs attributes](https://github.com/torvalds/linux/commit/72ea91afbfb08619696ccde610ee4d0d29cf4a1d), 
-but some devices and/or drivers seem to ignore writes to those attributes.
+This tool uses setpci to perform writes to PCI device configuration registers based on parsing of lspci output.
+After adjusting ASPM using setpci, a suspend/resume cycle might reset the ASPM controls.
+
+Where possible, it's better to control ASPM using [sysfs attributes](https://github.com/torvalds/linux/commit/72ea91afbfb08619696ccde610ee4d0d29cf4a1d).
+Those attributes don't seem to show up on every device, especially if FADT denies ASPM and `pcie_aspm=force` is not set.
+Some devices or drivers even ignore writes to those attributes.
 
 Some devices claim ASPM support, but then fall over when you try to use it.
-For example, Intel Thunderbolt controllers claim support for L0s and L1,
-but fall over (e.g. start a flood of AER errors) if you enable L0s.
-L1 seems to be okay though.
+For example, Intel Thunderbolt controllers claim to support L0s and L1,
+but send tons of AER errors if you enable L0s. L1 seems to be okay though.
 
-After adjusting ASPM using this script (and thus setpci), a suspend/resume cycle
-might reset the ASPM controls.
+The `ASPM_AUTO_OVERRIDES` table in `aspm-tool.py` provides entries to disable problematic modes on such devices.
 
 #### Requirements
 Uses only built-in python modules, but does require at least python3.7 and `pciutils` to be installed, namely `lspci` and `setpci`. It is standalone, so doesn't need `aspm.py` or any other files to run.
