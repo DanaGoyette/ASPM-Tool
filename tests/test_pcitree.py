@@ -257,10 +257,14 @@ class PciTreeTests(unittest.TestCase):
             )
 
         read_linux_file.assert_called_once()
-        read_path = read_linux_file.call_args.args[0]
+        device_arg = read_linux_file.call_args.args[0]
+        self.assertEqual(device_arg.domain, "0000")
+        self.assertEqual(device_arg.address, "00:03.0")
+        expected_path = "/sys/bus/pci/devices/0000:00:03.0/firmware_node/path"
+        actual_path = f"/sys/bus/pci/devices/{device_arg.domain}:{device_arg.address}/firmware_node/path"
         self.assertEqual(
-            read_path.replace("\\", "/"),
-            "/sys/bus/pci/devices/0000:00:03.0/firmware_node/path",
+            actual_path.replace("\\", "/"),
+            expected_path,
         )
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "sysfs is only available on Linux")
