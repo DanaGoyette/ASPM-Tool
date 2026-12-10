@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 
+import shlex
+import signal
 import subprocess
 import argparse
 import re
 import logging as log
-from enum import Enum
+from enum import Enum, IntEnum
 from dataclasses import dataclass
+import traceback
 
 
 class ASPM(Enum):
@@ -17,6 +20,71 @@ class ASPM(Enum):
 
 HEX = r"[0-9a-fA-F]"
 
+# PCI Configuration Space: capabilities pointer in the Type 0/1 header.
+PCI_CAPABILITIES_POINTER = 0x34
+
+PCI_EXPRESS_LINK_CONTROL_OFFSET = 0x10
+ASPM_CONTROL_MASK = 0b11
+
+# PCI-compatible capability IDs (PCI Configuration Space list).
+class PCICapabilityID(IntEnum):
+	NULL = 0x00
+	POWER_MANAGEMENT = 0x01
+	AGP = 0x02
+	VPD = 0x03
+	SLOT_IDENTIFICATION = 0x04
+	MSI = 0x05
+	COMPACTPCI_HOT_SWAP = 0x06
+	PCI_X = 0x07
+	HYPERTRANSPORT = 0x08
+	VENDOR_SPECIFIC = 0x09
+	DEBUG_PORT = 0x0A
+	COMPACTPCI_CRC = 0x0B
+	PCI_HOT_PLUG = 0x0C
+	BRIDGE_SUBSYSTEM_VENDOR_ID = 0x0D
+	AGP_8X = 0x0E
+	SECURE_DEVICE = 0x0F
+	PCI_EXPRESS = 0x10
+	MSI_X = 0x11
+	SATA = 0x12
+	ADVANCED_FEATURES = 0x13
+	ENHANCED_ALLOCATION = 0x14
+	FLATTENING_PORTAL_BRIDGE = 0x15
+
+	@property
+	def display_name(self):
+		return {
+			PCICapabilityID.NULL: "Null / end of list",
+			PCICapabilityID.POWER_MANAGEMENT: "Power Management",
+			PCICapabilityID.AGP: "Accelerated Graphics Port (AGP)",
+			PCICapabilityID.VPD: "Vital Product Data (VPD)",
+			PCICapabilityID.SLOT_IDENTIFICATION: "Slot Identification",
+			PCICapabilityID.MSI: "Message Signaled Interrupts (MSI)",
+			PCICapabilityID.COMPACTPCI_HOT_SWAP: "CompactPCI Hot-Swap",
+			PCICapabilityID.PCI_X: "PCI-X",
+			PCICapabilityID.HYPERTRANSPORT: "HyperTransport",
+			PCICapabilityID.VENDOR_SPECIFIC: "Vendor-Specific",
+			PCICapabilityID.DEBUG_PORT: "Debug Port",
+			PCICapabilityID.COMPACTPCI_CRC: "CompactPCI Central Resource Control",
+			PCICapabilityID.PCI_HOT_PLUG: "PCI Hot-Plug",
+			PCICapabilityID.BRIDGE_SUBSYSTEM_VENDOR_ID: "Bridge Subsystem Vendor ID",
+			PCICapabilityID.AGP_8X: "AGP 8x",
+			PCICapabilityID.SECURE_DEVICE: "Secure Device",
+			PCICapabilityID.PCI_EXPRESS: "PCI Express",
+			PCICapabilityID.MSI_X: "Message Signaled Interrupts-X (MSI-X)",
+			PCICapabilityID.SATA: "Serial ATA Data/Index Configuration",
+			PCICapabilityID.ADVANCED_FEATURES: "Advanced Features",
+			PCICapabilityID.ENHANCED_ALLOCATION: "Enhanced Allocation",
+			PCICapabilityID.FLATTENING_PORTAL_BRIDGE: "Flattening Portal Bridge",
+		}[self]
+
+
+SIGINFO = getattr(signal, 'SIGINFO', None)  # seems to be only on BSD and macOS, not Linux
+if SIGINFO:
+	def siginfo_handler(signum, frame):
+		traceback.print_stack(frame)
+
+	signal.signal(SIGINFO, siginfo_handler)
 
 @dataclass
 class Device:
@@ -70,29 +138,42 @@ help_ex = '''examples:
 '''
 
 
-def get_device_name(addr):
-	p = subprocess.Popen([
-		"lspci",
-		"-s",
-		addr,
-	], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-	return p.communicate()[0].splitlines()[0].decode()
+def popen(cmd, **kwargs):
+	log.debug("+ %s", shlex.join(cmd))
+	return subprocess.Popen(cmd, text=True, **kwargs)
+
+
+def get_device_name(device):
+	cmd = ["lspci", "-s", device, "-nn"]
+	p = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	(stdout, stderr) = p.communicate()
+	if stderr:
+		log.error(stderr)
+	return stdout.splitlines()[0]
 
 
 def read_all_bytes(device):
 	all_bytes = bytearray()
-	device_name = get_device_name(device)
-	p = subprocess.Popen([
-		"lspci",
-		"-s",
-		device,
-		"-xxx"
-	], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-	ret = p.communicate()
-	ret = ret[0].decode()
-	for line in ret.splitlines():
-		if not device_name in line and ": " in line:
-			all_bytes.extend(bytearray.fromhex(line.split(": ")[1]))
+	cmd = ["lspci", "-s", device, "-xxx"]
+	p = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	(stdout, stderr) = p.communicate()
+	if stderr:
+		log.error(stderr)
+
+	row_pattern = re.compile(r"^([0-9a-fA-F]{2}):((?:\s+[0-9a-fA-F]{2}){1,16})\s*$")
+	for line in stdout.splitlines():
+		match = row_pattern.match(line.strip())
+		if not match:
+			continue
+		row_offset = int(match.group(1), 16)
+		row_bytes = bytes.fromhex(match.group(2))
+		if len(all_bytes) < row_offset:
+			all_bytes.extend(b"\0" * (row_offset - len(all_bytes)))
+		end = row_offset + len(row_bytes)
+		if len(all_bytes) < end:
+			all_bytes.extend(b"\0" * (end - len(all_bytes)))
+		all_bytes[row_offset:end] = row_bytes
+
 	if len(all_bytes) < 256:
 		print(f"Expected 256 bytes, only got {len(all_bytes)} bytes!")
 		print("Are you running this as root?")
@@ -100,66 +181,91 @@ def read_all_bytes(device):
 	return all_bytes
 
 
-def find_byte_to_patch(bytes, pos):
-	log.info(f"{hex(pos)} points to {hex(bytes[pos])}")
-	pos = bytes[pos]
-	log.info(f"Value at {hex(pos)} is {hex(bytes[pos])}")
-	if bytes[pos] != 0x10:
-		log.info("Value is not 0x10!")
-		log.info("Reading the next byte...")
-		pos += 0x1
-		return find_byte_to_patch(bytes, pos)
-	else:
-		log.info(f"Found the byte at: {hex(pos)}")
-		log.info("Adding 0x10 to the register...")
-		pos += 0x10
-		log.info(f"Final register reads: {hex(bytes[pos])}")
-		return pos
+def capability_name(capability_id):
+	try:
+		return PCICapabilityID(capability_id).display_name
+	except ValueError:
+		return f"Unknown (0x{capability_id:02x})"
+
+
+def format_aspm(byte):
+	aspm_control = int(byte) & ASPM_CONTROL_MASK
+	mode = ASPM(aspm_control)
+	return (
+		f"{mode.name} "
+		f"(hex 0x{aspm_control:02x}, binary 0b{aspm_control:02b})"
+	)
+
+
+def find_link_control_byte(bytes, pos):
+	capability_pointer = bytes[pos]
+	log.debug(
+		f"Start at [0x{capability_pointer:02x}] (from capabilities pointer 0x{pos:02x})"
+	)
+	link_control_pos = None
+
+	while capability_pointer:
+		capability_id = bytes[capability_pointer]
+		next_pointer = bytes[capability_pointer + 1]
+		log.debug(
+			f"Capability [0x{capability_pointer:02x}]: 0x{capability_id:02x} = {capability_name(capability_id)}"
+		)
+		if capability_id == PCICapabilityID.PCI_EXPRESS:
+			link_control_pos = capability_pointer + PCI_EXPRESS_LINK_CONTROL_OFFSET
+			log.debug(
+				f"PCIe Link Control register found: [0x{capability_pointer:02x}] + 0x{PCI_EXPRESS_LINK_CONTROL_OFFSET:02x} = [0x{link_control_pos:02x}]"
+			)
+			return link_control_pos
+
+		capability_pointer = next_pointer
+
+	raise RuntimeError("No PCI Express capability found")
 
 
 def patch_byte(device, position, value):
-	subprocess.Popen([
-		"setpci",
-		"-s",
-		device,
-		f"{hex(position)}.B={hex(value)}"
-	]).communicate()
+	cmd = ["setpci", "-s", device,
+		f"{hex(position)}.B={hex(value)}"]
+	p = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	stdout, stderr = p.communicate()
+	if p.returncode:
+		message = stderr.strip() if stderr else stdout.strip()
+		log.warning(f"  Warning: setpci failed for {device}: {message or 'unknown error'}")
+		return False
+	return True
 
 
 def patch_device(addr, mode):
-	print(f"Checking {addr}:")
 	endpoint_bytes = read_all_bytes(addr)
-	byte_position_to_patch = find_byte_to_patch(endpoint_bytes, 0x34)
+	link_control_pos = find_link_control_byte(endpoint_bytes, PCI_CAPABILITIES_POINTER)
 
-	log.info(f"Position of byte to patch: {hex(byte_position_to_patch)}")
-	log.info(f"Byte is set to {hex(endpoint_bytes[byte_position_to_patch])}")
-	log.info(f"-> {ASPM(int(endpoint_bytes[byte_position_to_patch]) & 0b11).name}")
+	log.info(f"  Device {addr} is currently set to {format_aspm(endpoint_bytes[link_control_pos])}")
 
-	if int(endpoint_bytes[byte_position_to_patch]) & 0b11 != mode.value:
-		print(f"  Device {addr} mode differs from {mode.name}, changing it...")
-		patched_byte = int(endpoint_bytes[byte_position_to_patch])
+	if int(endpoint_bytes[link_control_pos]) & ASPM_CONTROL_MASK != mode.value:
+		log.info(f"  Changing ASPM setting to {mode.name}...")
+		patched_byte = int(endpoint_bytes[link_control_pos])
 		patched_byte = patched_byte >> 2
 		patched_byte = patched_byte << 2
 		patched_byte = patched_byte | mode.value
 
-		patch_byte(addr, byte_position_to_patch, patched_byte)
+		if not patch_byte(addr, link_control_pos, patched_byte):
+			return
 		new_bytes = read_all_bytes(addr)
-		log.info(f"Byte is now set to {hex(new_bytes[byte_position_to_patch])}")
-		log.info(f"-> {ASPM(int(new_bytes[byte_position_to_patch]) & 0b11).name}")
-	else:
-		print(f"  Device {addr} is already set to {mode.name}!")
+		actual = int(new_bytes[link_control_pos]) & ASPM_CONTROL_MASK
+		log.info(
+			f"  ASPM setting after update: {format_aspm(new_bytes[link_control_pos])}"
+		)
+		if actual != mode.value:
+			log.warning(
+				f"  Warning: ASPM setting did not stick on {addr}; expected {mode.name}, got {format_aspm(new_bytes[link_control_pos])}"
+			)
 
 
 def set_device(device, mode):
+	print(f"Checking {device.pci_addr}:")
 	if not device.supports_aspm:
 		print(f"  Device {device.pci_addr} has no ASPM capability; skipping.")
 		return
-	if "/" in device.path:
-		# Is it really correct to patch the parent?  That seems iffy.
-		# patch_device(device.path.split('/')[-2], mode)
-		patch_device(device.path.split('/')[-1], mode)
-	else:
-		patch_device(device.pci_addr, mode)
+	patch_device(device.pci_addr, mode)
 
 
 def string_to_aspm(input):
@@ -172,25 +278,15 @@ def string_to_aspm(input):
 	return ASPM.ASPM_DISABLED
 
 
-def read_capability(device):
-	p = subprocess.Popen([
-		"lspci",
-		"-vv",
-		"-s",
-		device.pci_addr,
-	], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-	output, errs = p.communicate()
-	output_text = output.decode()
+def parse_capability(device, output_text):
 	device.supports_aspm = "LnkCap:" in output_text
 	if not device.supports_aspm:
-		# Keep the device in the list so address lookups still work, even when it
-		# doesn't expose a PCIe link that can be configured for ASPM.
 		device.cap = ASPM.ASPM_DISABLED
 		device.mode = ASPM.ASPM_DISABLED
 		return device
 	cap_pattern = r', ASPM.*?,'
 	cap_match = re.search(cap_pattern, output_text)
-	state_pattern = r'LnkCtl:\tASPM.*;'
+	state_pattern = r'LnkCtl:\s*ASPM.*?;'
 	state_match = re.search(state_pattern, output_text)
 	if state_match:
 		device.mode = string_to_aspm(state_match.group())
@@ -199,43 +295,53 @@ def read_capability(device):
 	return device
 
 
+def split_lspci_blocks(output):
+	blocks = []
+	current_header = None
+	current_lines = []
+	for line in output.splitlines():
+		if line and not line[0].isspace():
+			if current_header is not None:
+				blocks.append((current_header, "\n".join(current_lines)))
+			current_header = line
+			current_lines = [line]
+		elif current_header is not None:
+			current_lines.append(line)
+	if current_header is not None:
+		blocks.append((current_header, "\n".join(current_lines)))
+	return blocks
+
+
 def identify_devices():
 	dev_list = []
-	p = subprocess.Popen([
-			"lspci",
-			"-nn",
-			"-PP",
-			"-D"
-		], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	p = popen(["lspci", "-DPPnnvv"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	
 	output, errs = p.communicate()
-	for line in output.decode().splitlines():
-		[path, description] = line.split(' ', 1)
-		if not path:
+	for header, block in split_lspci_blocks(output):
+		parts = header.split(' ', 1)
+		if len(parts) != 2:
 			continue
+		path, description = parts
 		(domain, addr) = parse_pci_address(path)
-		new_device = Device(domain=domain, addr=addr, path=path, name=description)
-		new_device = read_capability(new_device)
-		dev_list.append(new_device)
+		device = Device(domain=domain, addr=addr, path=path, name=description)
+		dev_list.append(parse_capability(device, block))
 	return dev_list
 
 
 def identify_device(address):
-	# Query only the requested device instead of enumerating every PCI device.
 	(domain, addr) = parse_pci_address(address)
 	if re.fullmatch(rf"{HEX}{{4,}}:{HEX}{{2}}:{HEX}{{2}}\.{HEX}", addr):
 		domain, addr = addr.split(':', 1)
 	selector = f"{domain}:{addr}"
-	p = subprocess.Popen([
+	p = popen([
 			"lspci",
-			"-D",
-			"-PP",
+			"-DPPnnvv",
 			"-s",
 			selector
 		], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 	output, errs = p.communicate()
-	for line in output.decode().splitlines():
-		parts = line.split(' ', 1)
+	for header, block in split_lspci_blocks(output):
+		parts = header.split(' ', 1)
 		if len(parts) != 2:
 			continue
 		path, description = parts
@@ -249,7 +355,7 @@ def identify_device(address):
 			addr=device_addr,
 			path=path,
 			name=description)
-		return read_capability(device)
+		return parse_capability(device, block)
 	return None
 
 
@@ -277,7 +383,7 @@ def main():
 	if args.verbose:
 		log.basicConfig(format="%(message)s", level=log.DEBUG)
 	else:
-		log.basicConfig(format="%(message)s")
+		log.basicConfig(format="%(message)s", level=log.INFO)
 	
 	if args.device:
 		selected_device = identify_device(args.device)
@@ -293,15 +399,15 @@ def main():
 	# Command to set the ASPM bits
 	if args.set:
 		for device in dev_list:
-			if args.set == 'auto':
+			if args.set.lower() == 'auto':
 				set_device(device, device.cap)
-			if args.set == 'disable':
+			if args.set.lower() == 'disable':
 				set_device(device, ASPM.ASPM_DISABLED)
-			if args.set == 'L0s':
+			if args.set.lower() == 'l0s':
 				set_device(device, ASPM.L0s)
-			if args.set == 'L1':
+			if args.set.lower() == 'l1':
 				set_device(device, ASPM.L1)
-			if args.set == 'L0s_AND_L1':
+			if args.set.lower() == 'l0s_and_l1':
 				set_device(device, ASPM.L0s_AND_L1)
 	else:
 		# Just print
