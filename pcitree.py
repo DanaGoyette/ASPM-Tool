@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from typing import Callable
 geteuid:  Callable[[], int] | None = getattr(os, "geteuid", None)
 
+LINK_VERBOSITY = 2  # show link and ASPM details
 ADDRESS_RE = re.compile(
     r"^(?:(?P<domain>[0-9a-fA-F]{4}):)?"
     r"(?P<bus>[0-9a-fA-F]{2}):(?P<device>[0-9a-fA-F]{2})\."
@@ -173,7 +174,7 @@ def _parse_device(
 
     for line in body_lines:
         stripped = line.strip()
-        if verbosity >= 2:
+        if verbosity >= LINK_VERBOSITY:
             if stripped.startswith("LnkCap:"):
                 capability = _format_link(SPEED_WIDTH_RE.search(stripped))
                 match = ASPM_RE.search(stripped)
@@ -311,18 +312,19 @@ def render_tree(
                         + "   "
                     )
                 if device.driver is not None:
-                    if verbosity >= 1 and device.driver_path is not None:
-                        output.append(f"{detail_prefix}Driver: {device.driver_path}")
-                    else:
+                    if verbosity >= 1:
                         output.append(f"{detail_prefix}Driver: {device.driver}")
+                    if verbosity >= 2 and device.driver_path is not None:
+                        output.append(f"{detail_prefix}Driver Path: {device.driver_path}")
+
                 if verbosity >= 1 and device.iommu_group is not None:
-                    output.append(
-                        f"{detail_prefix}IOMMU group: {device.iommu_group}"
-                    )
-                if verbosity >= 2:
+                    output.append(f"{detail_prefix}IOMMU group: {device.iommu_group}")
+
+                if verbosity >= LINK_VERBOSITY:
                     for detail in (device.link, device.aspm):
                         if detail:
                             output.append(f"{detail_prefix}{detail}")
+
                 if verbosity >= 1:
                     fw_node = read_firmware_node(device)
                     if fw_node is not None:
@@ -341,7 +343,9 @@ def render_tree(
                             output.append(f"{detail_prefix}{fw_label}: {fw_node}")
                         else:
                             output.append(f"{detail_prefix}{fw_label}: {fw_node_abbrev}")
+
                 append_branch(device.path, child_prefix)
+
                 if parent is None and not last:
                     # If this or the next top-level device might have subordinate buses or devices,
                     # add an extra line for visual separation.
