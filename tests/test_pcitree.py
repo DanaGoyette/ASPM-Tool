@@ -135,8 +135,9 @@ class PciTreeTests(unittest.TestCase):
         self.assertEqual(len(devices), 1)
         self.assertEqual(devices[0].driver, "USBXHCI.SYS")
         self.assertEqual(devices[0].driver_path, r"C:\WINDOWS\System32\drivers\USBXHCI.SYS")
-        self.assertIn("Driver: USBXHCI.SYS", render_tree(devices))
-        self.assertIn(r"Driver: C:\WINDOWS\System32\drivers\USBXHCI.SYS", render_tree(devices, verbosity=1))
+        self.assertNotIn("Driver:", render_tree(devices))
+        self.assertIn("Driver: USBXHCI.SYS", render_tree(devices, verbosity=1))
+        self.assertIn(r"Driver Path: C:\WINDOWS\System32\drivers\USBXHCI.SYS", render_tree(devices, verbosity=2))
 
     def test_multiple_domains_and_bus_paths(self):
         devices = parse_lspci_output(SAMPLE, verbosity=0)
@@ -202,7 +203,7 @@ class PciTreeTests(unittest.TestCase):
 
         self.assertNotIn("IOMMU group: 42", default_output)
         self.assertNotIn("Link:", default_output)
-        self.assertIn("Driver: test-driver", default_output)
+        self.assertNotIn("Driver:", default_output)
         self.assertIn("IOMMU group: 42", verbose_output)
         self.assertNotIn("Link:", verbose_output)
         self.assertIn("ACPI: GPP0.DEV0", verbose_output)

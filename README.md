@@ -51,9 +51,14 @@ examples:
 ```
 
 #### PCI tree
-`pcitree.py` prints the PCI hierarchy from `lspci` output. With no options, it
-shows the device tree and each device's kernel driver when available. Use `-v`
-to include IOMMU group numbers, or `-vv` to also include link speed/width and
+`pcitree.py` prints the PCI hierarchy from `lspci` output.
+
+With no options, it shows the device tree only.
+
+Use `-v` to include each device's kernel or Windows
+driver when available, IOMMU group numbers, and firmware node names.
+
+Use `-vv` to also include Windows driver paths, link speed/width, and
 ASPM capability and enabled-state details.
 
 ```
