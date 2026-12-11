@@ -635,9 +635,9 @@ def main():
 				'l0s_and_l1': ASPM.L0s_AND_L1,
 			}
 			if device.has_lnkcap:
-				device.logger.info(f'Patching: [{device.vendor_id}:{device.device_id}] {device.name}')
+				device.logger.info(f'Checking: [{device.vendor_id}:{device.device_id}] {device.name}')
 			else:
-				device.logger.warning(f'Skipping: [{device.vendor_id}:{device.device_id}] {device.name} -- no LnkCap')
+				device.logger.info(f'Skipping: [{device.vendor_id}:{device.device_id}] {device.name} -- no LnkCap')
 				continue
 			patch_device(device, modes[args.set])
 	else:
