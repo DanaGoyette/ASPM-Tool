@@ -378,25 +378,24 @@ def string_to_aspm(input):
 
 
 def parse_capability(output_text: str) -> tuple[bool, ASPM, ASPM]:
-	has_lnkcap = "LnkCap:" in output_text
-	if not has_lnkcap:
+	lnkcap_match = re.search(r'^\s*LnkCap:\s*(.*)$', output_text, re.MULTILINE)
+	if lnkcap_match is None:
 		return False, ASPM.ASPM_DISABLED, ASPM.ASPM_DISABLED
-	cap_pattern = r', ASPM.*?,'
-	cap_match = re.search(cap_pattern, output_text)
-	state_pattern = r'LnkCtl:\s*ASPM.*?;'
-	state_match = re.search(state_pattern, output_text)
-	if cap_match is None or state_match is None:
-		missing = []
-		if cap_match is None:
-			missing.append("LnkCap ASPM")
-		if state_match is None:
-			missing.append("LnkCtl ASPM")
-		raise ValueError(f"Could not parse {' and '.join(missing)} from device output")
-	return (
-		has_lnkcap,
-		string_to_aspm(cap_match.group()),
-		string_to_aspm(state_match.group()),
-	)
+
+	cap_match = re.search(r'\bASPM\s+([^,;]+)', lnkcap_match.group(1), re.IGNORECASE)
+	lnkctl_match = re.search(r'^\s*LnkCtl:\s*(.*)$', output_text, re.MULTILINE)
+	state_match = None
+	if lnkctl_match is not None:
+		state_match = re.search(r'\bASPM\s+([^;]+)', lnkctl_match.group(1), re.IGNORECASE)
+
+	cap = ASPM.ASPM_DISABLED
+	mode = ASPM.ASPM_DISABLED
+	if cap_match is not None:
+		cap = string_to_aspm(cap_match.group(1))
+	if state_match is not None:
+		mode = string_to_aspm(state_match.group(1))
+
+	return True, cap, mode
 
 
 def split_lspci_blocks(output: str):

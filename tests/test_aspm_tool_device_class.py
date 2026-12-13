@@ -44,9 +44,20 @@ class DeviceTests(unittest.TestCase):
                 vendor_id="ABCD",
             )
 
-    def test_capability_parser_reports_missing_aspm_fields(self):
-        with self.assertRaisesRegex(ValueError, "LnkCtl ASPM"):
-            aspm_tool.parse_capability("LnkCap: Speed 16GT/s, ASPM L1, Width x8")
+    def test_capability_parser_tolerates_missing_aspm_fields(self):
+        self.assertEqual(
+            aspm_tool.parse_capability("LnkCap: Speed 16GT/s, Width x8"),
+            (True, aspm_tool.ASPM.ASPM_DISABLED, aspm_tool.ASPM.ASPM_DISABLED),
+        )
+
+    def test_capability_parser_supports_disabled_aspm(self):
+        self.assertEqual(
+            aspm_tool.parse_capability(
+                "LnkCap: Speed 16GT/s, Width x8, ASPM Disabled\n"
+                "LnkCtl: ASPM Disabled; RCB 64 bytes"
+            ),
+            (True, aspm_tool.ASPM.ASPM_DISABLED, aspm_tool.ASPM.ASPM_DISABLED),
+        )
 
 
 if __name__ == "__main__":
