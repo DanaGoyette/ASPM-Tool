@@ -445,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
                 "pcitree.py: Error: Elevated privileges are required for PCI access on macOS", 
                 file=sys.stderr
             )
-            sys.exit(1)
+            return 1
         elif args.verbose >= 2:
             print(
                 "pcitree.py: Warning: Some link and ASPM information may be unavailable without elevated privileges",
