@@ -54,14 +54,18 @@ examples:
 #### PCI tree
 `pcitree.py` prints the PCI hierarchy from `lspci` output.
 
+
 With no options, it shows the device tree only.
 
 Use `-v` to include each device's kernel or Windows
 driver when available, IOMMU group numbers, and firmware node names.
 
 Use `-vv` to also include Windows driver paths, link speed/width, and
-ASPM capability and enabled-state details.
+ASPM capability and state.  This level also enables showing "prog-if" values,
+such as USB controller types and PCI bridge normal-decode or subtractive-decode.
 
+The `examples` directory contains examples of the verbosity levels on
+Windows and Linux.
 ```
 ./pcitree.py
 ./pcitree.py -v
@@ -71,11 +75,12 @@ ASPM capability and enabled-state details.
 Use `--upstream` to show a device and its parents, or `--downstream` to show a
 device and its children. The selected device address may omit the PCI domain;
 if that address occurs in multiple domains, specify the domain explicitly.
-Filtered output includes the selected device and is shown without tree
-branch-drawing characters. Tree branches have an extra horizontal segment,
-with matching indentation at each deeper level. Entries with a `Bus: primary=`
-line use `┬` in the full tree to identify a downstream port, even when no
-device is connected.
+
+Filtered output is shown with the line-drawing originating from the top
+device, rather than from the domain.
+
+Devices that have downstream buses are shown with a dangling `┬` to denote
+that they can have children, even if no children are connected.
 
 ```
 ./pcitree.py --upstream 01:00.0

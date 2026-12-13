@@ -1,0 +1,36 @@
+[0000]
+├──00:00.0 Host bridge [0600]: Intel Corporation 12th Gen Core Processor Host Bridge/DRAM Registers [8086:4668] (rev 02)
+├──00:02.0 VGA compatible controller [0300]: Intel Corporation Alder Lake-S GT1 [UHD Graphics 770] [8086:4680] (rev 0c)
+│
+├─┬00:06.0 PCI bridge [0604]: Intel Corporation 12th Gen Core Processor PCI Express x4 Controller #0 [8086:464d] (rev 02)
+│ └──01:00.0 Non-Volatile memory controller [0108]: INNOGRIT Corporation NVMe SSD Controller IG5236 [RainierPC] [1dbe:5236] (rev 01)
+│
+├──00:08.0 System peripheral [0880]: Intel Corporation 12th Gen Core Processor Gaussian & Neural Accelerator [8086:464f] (rev 02)
+├──00:14.0 USB controller [0c03]: Intel Corporation 600 Series Chipset Family USB 3.2 Gen 2x2 (20Gbs) XHCI Host Controller [8086:7ae0] (rev 11)
+├──00:14.2 RAM memory [0500]: Intel Corporation 600 Series Chipset Family Shared SRAM [8086:7aa7] (rev 11)
+├──00:14.3 Network controller [0280]: Intel Corporation 600 Series Chipset Family CNVi Wi-Fi [8086:7af0] (rev 11)
+├──00:16.0 Communication controller [0780]: Intel Corporation 600 Series Chipset Family CSME HECI #1 [8086:7ae8] (rev 11)
+├──00:16.3 Serial controller [0700]: Intel Corporation 600 Series Chipset Family CSME Keyboard and Text (KT) Redirection [8086:7aeb] (rev 11)
+│
+├─┬00:1b.0 PCI bridge [0604]: Intel Corporation 600 Series Chipset Family PCIe Root Port #21 [8086:7ac4] (rev 11)
+│ └─┬02:00.0 PCI bridge [0604]: Intel Corporation Thunderbolt 4 Bridge [Maple Ridge 4C 2020] [8086:1136] (rev 02)
+│   ├─┬03:00.0 PCI bridge [0604]: Intel Corporation Thunderbolt 4 Bridge [Maple Ridge 4C 2020] [8086:1136] (rev 02)
+│   │ └──04:00.0 USB controller [0c03]: Intel Corporation Thunderbolt 4 NHI [Maple Ridge 4C 2020] [8086:1137]
+│   ├─┬03:01.0 PCI bridge [0604]: Intel Corporation Thunderbolt 4 Bridge [Maple Ridge 4C 2020] [8086:1136] (rev 02)
+│   ├─┬03:02.0 PCI bridge [0604]: Intel Corporation Thunderbolt 4 Bridge [Maple Ridge 4C 2020] [8086:1136] (rev 02)
+│   │ └──38:00.0 USB controller [0c03]: Intel Corporation Thunderbolt 4 USB Controller [Maple Ridge 4C 2020] [8086:1138]
+│   └─┬03:03.0 PCI bridge [0604]: Intel Corporation Thunderbolt 4 Bridge [Maple Ridge 4C 2020] [8086:1136] (rev 02)
+│
+├─┬00:1c.0 PCI bridge [0604]: Intel Corporation 600 Series Chipset Family PCIe Root Port #7 [8086:7abe] (rev 11)
+│ └──6c:00.0 Ethernet controller [0200]: Intel Corporation Ethernet Controller I225-LM [8086:15f2] (rev 03)
+│
+├─┬00:1d.0 PCI bridge [0604]: Intel Corporation 600 Series Chipset Family PCIe Root Port #9 [8086:7ab0] (rev 11)
+│ └──6d:00.0 Ethernet controller [0200]: Aquantia Corp. AQC113C NBase-T/IEEE 802.3an Ethernet Controller [Marvell Scalable mGig] [1d6a:14c0] (rev 03)
+│
+├─┬00:1d.4 PCI bridge [0604]: Intel Corporation 600 Series Chipset Family PCIe Root Port #13 [8086:7ab4] (rev 11)
+│ └──6e:00.0 Non-Volatile memory controller [0108]: INNOGRIT Corporation NVMe SSD Controller IG5236 [RainierPC] [1dbe:5236] (rev 01)
+│
+├──00:1f.0 ISA bridge [0601]: Intel Corporation W680 Chipset eSPI Controller [8086:7a88] (rev 11)
+├──00:1f.3 Audio device [0403]: Intel Corporation 600 Series Chipset Family HD Audio [8086:7ad0] (rev 11)
+├──00:1f.4 SMBus [0c05]: Intel Corporation 600 Series Chipset Family SMBus [8086:7aa3] (rev 11)
+└──00:1f.5 Serial bus controller [0c80]: Intel Corporation 600 Series Chipset Family SPI (flash) Controller [8086:7aa4] (rev 11)
