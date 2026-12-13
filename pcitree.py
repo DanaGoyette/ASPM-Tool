@@ -35,7 +35,7 @@ WINDOWS_DRIVER_RE = re.compile(
     r"^Driver in use:\s*([A-Za-z]:\\[^\r\n]+\\([A-Za-z0-9_.+-]+))\s*$",
     re.IGNORECASE,
 )
-DRIVER_NAMES_TO_IGNORE = {"pcieport"}
+DRIVER_NAMES_TO_IGNORE = {"pcieport", "pci.sys"}
 GENERATION_BY_SPEED = {
     "2.5": 1,
     "5": 2,
@@ -198,15 +198,13 @@ def _parse_device(
         if not has_bus_info and stripped.startswith("Bus: primary="):
             has_bus_info = True
         if driver is None:
-            match = KERNEL_DRIVER_RE.fullmatch(stripped)
-            if match:
-                if match.group(1) not in DRIVER_NAMES_TO_IGNORE:
-                    driver = match.group(1)
-            else:
-                match = WINDOWS_DRIVER_RE.fullmatch(stripped)
-                if match:
-                    driver_path = match.group(1)
-                    driver = match.group(2)
+            linux_match = KERNEL_DRIVER_RE.fullmatch(stripped)
+            if linux_match and linux_match.group(1) not in DRIVER_NAMES_TO_IGNORE:
+                    driver = linux_match.group(1)
+            windows_match = WINDOWS_DRIVER_RE.fullmatch(stripped)
+            if windows_match and windows_match.group(2) not in DRIVER_NAMES_TO_IGNORE:
+                    driver_path = windows_match.group(1)
+                    driver = windows_match.group(2)
 
     if not supported_aspm:
         # Normally LnkCap and LnkCtl appear together. Fall back to
