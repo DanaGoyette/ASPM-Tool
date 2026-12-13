@@ -54,18 +54,29 @@ examples:
 #### PCI tree
 `pcitree.py` prints the PCI hierarchy from `lspci` output.
 
+This requires pciutils to be installed, specifically for `lspci`.
+* Linux: use your package manager
+* Windows: you can use winget, but the package is broken, see [workaround](#pciutils-on-windows)
+* macOS: you can use homebrew, but `lspci` and the script need to be run as root.
+  - Note: some devices have been seen to crash `lspci -PP` when connected.
 
-With no options, it shows the device tree only.
+Increasing levels of verbosity (`-v` / `-vv`) add more information, depending on platform.
 
-Use `-v` to include each device's kernel or Windows
-driver when available, IOMMU group numbers, and firmware node names.
+With no verbosity (no `-v`):
+* macOS: always requires root
+* All: print the PCI tree only
 
-Use `-vv` to also include Windows driver paths, link speed/width, and
-ASPM capability and state.  This level also enables showing "prog-if" values,
-such as USB controller types and PCI bridge normal-decode or subtractive-decode.
+With `-v`:
+* Linux: show the kernel driver in use, IOMMU group, and firmware node name.
+* macOS: no changes, same output as without `-v`; always requires root
+* Windows: show driver filename without path
 
-The `examples` directory contains examples of the verbosity levels on
-Windows and Linux.
+Use `-vv`:
+* Linux:  Show link speed/width and ASPM capability + state; requires root
+* macOS:  Show link speed/width and ASPM capability + state; always requires root
+* Windows: show full path of driver, e.g. within DriverStore/FileRepository; does not need admin
+* All: Show "prog-if" text, such as USB controller or PCI bridge subtypes
+
 ```
 ./pcitree.py
 ./pcitree.py -v
@@ -79,13 +90,26 @@ if that address occurs in multiple domains, specify the domain explicitly.
 Filtered output is shown with the line-drawing originating from the top
 device, rather than from the domain.
 
-Devices that have downstream buses are shown with a dangling `┬` to denote
-that they can have children, even if no children are connected.
-
 ```
 ./pcitree.py --upstream 01:00.0
 ./pcitree.py --downstream 0000:00:01.0
 ```
+
+# pciutils on Windows
+
+The pciutils package installed through WinGet has a path-resolution issue.
+When `lspci.exe` is launched through the symlink in WinGet's Links directory, 
+it fails to resolve its actual installation directory and cannot locate its
+supporting files such as `libpci3.dll` and `pci.ids`.
+
+Workaround:
+
+1. Delete the lspci.exe symlink from `%LOCALAPPDATA%\Microsoft\WinGet\Links`.
+2. Locate the actual installation directory under `%LOCALAPPDATA%\Microsoft\WinGet\Packages`,
+   e.g. `pciutils.pciutils_Microsoft.Winget.Source_*` where `*` represents the package family name.
+3. Add that directory to your user's PATH environment variable.
+
+This allows lspci.exe to run directly rather than through the problematic symlink.
 
 # ASPM
 
