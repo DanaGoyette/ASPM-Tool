@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Callable
 
-_geteuid:  Callable[[], int] | None = getattr(os, "geteuid", None)
-_platform: str = getattr(sys, "platform", None)
+geteuid:  Callable[[], int] | None = getattr(os, "geteuid", None)
+os_platform: str = getattr(sys, "platform", None)
 
 LINK_VERBOSITY = 2  # show link and ASPM details
 ADDRESS_RE = re.compile(
@@ -439,8 +439,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if _geteuid is not None and _geteuid() != 0:
-        if _platform == 'darwin':
+    if geteuid is not None and geteuid() != 0:
+        if os_platform == 'darwin':
             print(
                 "pcitree.py: Error: Elevated privileges are required for PCI access on macOS", 
                 file=sys.stderr
