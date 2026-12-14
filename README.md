@@ -57,31 +57,29 @@ examples:
 This requires pciutils to be installed, specifically for `lspci`.
 * Linux: use your package manager
 * Windows: you can use winget, but the package is broken, see [workaround](#pciutils-on-windows)
-* macOS: you can use homebrew, but `lspci` and the script need to be run as root.
+* macOS: you can use homebrew, but `lspci` and the script need to be run as root regardless of verbosity level
   - Note: some devices have been seen to crash `lspci -PP` when connected.
 
 Increasing levels of verbosity (`-v` / `-vv`) add more information, depending on platform.
 
-With no verbosity (no `-v`):
-* macOS: always requires root
-* All: print the PCI tree only
+With no verbosity (no `-v`): `./pcitree.py`
+* All: Prints the PCI tree only
 
-With `-v`:
-* Linux: show the kernel driver in use, IOMMU group, and firmware node name.
-* macOS: no changes, same output as without `-v`; always requires root
-* Windows: show driver filename without path
+With `-v` (requires root for link info): `./pcitree.py -v`
+* Linux: Shows link speed/width and kernel driver in use
+* macOS: Shows link speed/width
+* FreeBSD: Shows link speed/width
+* Windows: Shows driver filename without path, 
+  e.g. `nvlddmkm.sys`
 
-Use `-vv`:
-* Linux:  Show link speed/width and ASPM capability + state; requires root
-* macOS:  Show link speed/width and ASPM capability + state; always requires root
-* Windows: show full path of driver, e.g. within DriverStore/FileRepository; does not need admin
-* All: Show "prog-if" text, such as USB controller or PCI bridge subtypes
-
-```
-./pcitree.py
-./pcitree.py -v
-./pcitree.py -vv
-```
+With `-vv` (requires root for ASPM info): `./pcitree.py -vv`
+* Non-Windows: Shows PCI programming interface (prog-if) numbers and names on the device name line;
+  for example, USB controllers may show `(prog-if 30 [XHCI])` or `(prog-if 40 [USB4 Host Interface])`
+* Linux:  Adds ASPM capability and state, IOMMU group, and firmware (ACPI) node name.
+* macOS:  Adds ASPM capability and state
+* FreeBSD: Adds ASPM capability and state
+* Windows: Adds the full driver path,
+  e.g. `C:\WINDOWS\System32\DriverStore\FileRepository\nv_dispi.inf_amd64_<hash>\nvlddmkm.sys`
 
 Use `--upstream` to show a device and its parents, or `--downstream` to show a
 device and its children. The selected device address may omit the PCI domain;

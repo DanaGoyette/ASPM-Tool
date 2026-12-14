@@ -36,7 +36,7 @@
 │ │     ASPM: L0s-, L1-
 │ └──02:00.1 Audio device [0403]: Advanced Micro Devices, Inc. [AMD/ATI] Tahiti HDMI Audio [Radeon HD 7870 XT / 7950/7970] [1002:aaa0] (prog-if 00 [HDA compatible])
 │       Link: Gen3 x16
-│       ASPM: L0s-, L1-
+│       ASPM: L0s+, L1+
 │
 ├─┬00:03.0 PCI bridge [0604]: Intel Corporation Xeon E7 v2/Xeon E5 v2/Core i7 PCI Express Root Port 3a [8086:0e08] (rev 04) (prog-if 00 [Normal decode])
 │ │   Link: Gen3 x16
@@ -46,7 +46,7 @@
 │ │     ASPM: L0s-, L1-
 │ └──06:00.1 Audio device [0403]: Advanced Micro Devices, Inc. [AMD/ATI] Tahiti HDMI Audio [Radeon HD 7870 XT / 7950/7970] [1002:aaa0] (prog-if 00 [HDA compatible])
 │       Link: Gen3 x16
-│       ASPM: L0s-, L1-
+│       ASPM: L0s+, L1+
 │
 ├──00:04.0 System peripheral [0880]: Intel Corporation Xeon E7 v2/Xeon E5 v2/Core i7 Crystal Beach DMA Channel 0 [8086:0e20] (rev 04)
 ├──00:04.1 System peripheral [0880]: Intel Corporation Xeon E7 v2/Xeon E5 v2/Core i7 Crystal Beach DMA Channel 1 [8086:0e21] (rev 04)

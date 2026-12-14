@@ -17,9 +17,19 @@ if TYPE_CHECKING:
     from typing import Callable
 
 geteuid:  Callable[[], int] | None = getattr(os, "geteuid", None)
-os_platform: str = getattr(sys, "platform", None)
+sys_platform: str = getattr(sys, "platform", None)
 
-LINK_VERBOSITY = 2  # show link and ASPM details
+PROG_IF_VERBOSITY = 2 # Non-Windows only
+PROG_IF_INVALID_PLATFORMS = ['win32'] # pciutils on Windows uses emulated config space that returns prog-if 0
+
+DRIVER_NAME_VERBOSITY = 1 # Windows or Linux
+DRIVER_PATH_VERBOSITY = 2 # Windows only
+
+LINK_VERBOSITY = 1 # Non-Windows only
+ASPM_VERBOSITY = 2 # Non-Windows only
+IOMMU_VERBOSITY = 2 # Linux only
+FIRMWARE_NODE_VERBOSITY = 2 # Linux only
+
 ADDRESS_RE = re.compile(
     r"^(?:(?P<domain>[0-9a-fA-F]{4}):)?"
     r"(?P<bus>[0-9a-fA-F]{2}):(?P<device>[0-9a-fA-F]{2})\."
@@ -82,7 +92,7 @@ def _clean_description(description: str) -> str:
 
 
 def read_sysfs_file(device: Device, *path_parts: str) -> str | None:
-    if not sys.platform.startswith("linux"):
+    if not sys_platform.startswith("linux"):
             return None
     full_path = os.path.join(
         "/sys/bus/pci/devices",
@@ -176,22 +186,21 @@ def _parse_device(
 
     for line in body_lines:
         stripped = line.strip()
-        if verbosity >= LINK_VERBOSITY:
-            if stripped.startswith("LnkCap:"):
-                capability = _format_link(SPEED_WIDTH_RE.search(stripped))
-                match = ASPM_RE.search(stripped)
-                if match and match.group(1) != "Disabled":
-                    supported_aspm.update(
-                        re.findall(r"L0s|L1", match.group(1))
-                    )
-            elif stripped.startswith("LnkSta:"):
-                status = _format_link(SPEED_WIDTH_RE.search(stripped))
-            elif stripped.startswith("LnkCtl:"):
-                match = ASPM_RE.search(stripped)
-                if match and match.group(1) != "Disabled":
-                    enabled_aspm.update(
-                        re.findall(r"L0s|L1", match.group(1))
-                    )
+        if stripped.startswith("LnkCap:"):
+            capability = _format_link(SPEED_WIDTH_RE.search(stripped))
+            match = ASPM_RE.search(stripped)
+            if match and match.group(1) != "Disabled":
+                supported_aspm.update(
+                    re.findall(r"L0s|L1", match.group(1))
+                )
+        elif stripped.startswith("LnkSta:"):
+            status = _format_link(SPEED_WIDTH_RE.search(stripped))
+        elif stripped.startswith("LnkCtl:"):
+            match = ASPM_RE.search(stripped)
+            if match and match.group(1) != "Disabled":
+                enabled_aspm.update(
+                    re.findall(r"L0s|L1", match.group(1))
+                )
 
         if iommu_group is None:
             match = IOMMU_GROUP_RE.search(line)
@@ -222,11 +231,10 @@ def _parse_device(
     else:
         link = None
 
-    description = (
-        fields[1]
-        if verbosity >= 2
-        else _clean_description(fields[1])
-    )
+    if verbosity >= PROG_IF_VERBOSITY and sys_platform not in PROG_IF_INVALID_PLATFORMS:
+        description = fields[1]
+    else:
+        description = _clean_description(fields[1])
 
     aspm = None
     if supported_aspm:
@@ -311,21 +319,25 @@ def render_tree(
                         + ("│" if has_children else " ")
                         + "   "
                     )
+
                 if device.driver is not None:
-                    if verbosity >= 1:
+                    if verbosity >= DRIVER_NAME_VERBOSITY:
                         output.append(f"{detail_prefix}Driver: {device.driver}")
-                    if verbosity >= 2 and device.driver_path is not None:
+                    if verbosity >= DRIVER_PATH_VERBOSITY and device.driver_path is not None:
                         output.append(f"{detail_prefix}Driver Path: {device.driver_path}")
 
-                if verbosity >= 1 and device.iommu_group is not None:
+                if verbosity >= LINK_VERBOSITY:
+                    if device.link:
+                        output.append(f"{detail_prefix}{device.link}")
+
+                if verbosity >= ASPM_VERBOSITY:
+                    if device.aspm:
+                        output.append(f"{detail_prefix}{device.aspm}")
+
+                if verbosity >= IOMMU_VERBOSITY and device.iommu_group is not None:
                     output.append(f"{detail_prefix}IOMMU group: {device.iommu_group}")
 
-                if verbosity >= LINK_VERBOSITY:
-                    for detail in (device.link, device.aspm):
-                        if detail:
-                            output.append(f"{detail_prefix}{detail}")
-
-                if verbosity >= 1:
+                if verbosity >= FIRMWARE_NODE_VERBOSITY:
                     fw_node = read_firmware_node(device)
                     if fw_node is not None:
                         if fw_node.startswith("\\_"):
@@ -440,15 +452,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if geteuid is not None and geteuid() != 0:
-        if os_platform == 'darwin':
+        if sys_platform == "darwin":
             print(
-                "pcitree.py: Error: Elevated privileges are required for PCI access on macOS", 
-                file=sys.stderr
+                "pcitree.py: Error: Elevated privileges are required for PCI access on macOS",
+                file=sys.stderr,
             )
             return 1
-        elif args.verbose >= 2:
+        elif args.verbose >= LINK_VERBOSITY:
             print(
-                "pcitree.py: Warning: Some link and ASPM information may be unavailable without elevated privileges",
+                "pcitree.py: Warning: Link and ASPM information may be unavailable without elevated privileges",
                 file=sys.stderr,
             )
     try:

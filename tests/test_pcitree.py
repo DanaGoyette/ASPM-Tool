@@ -121,6 +121,13 @@ class PciTreeTests(unittest.TestCase):
             ],
         )
 
+    def test_windows_always_suppresses_prog_if(self):
+        with patch("pcitree.sys_platform", "win32"):
+            devices = parse_lspci_output(SAMPLE, verbosity=2)
+            output = render_tree(devices, verbosity=2)
+
+        self.assertNotIn("prog-if", output)
+
     def test_windows_driver_in_use_line(self):
         devices = parse_lspci_output(
             r"""\
@@ -151,7 +158,7 @@ class PciTreeTests(unittest.TestCase):
         self.assertIn("└──00:02.0 Host bridge", output)
         self.assertNotIn("prog-if", output)
         self.assertNotIn("0000:", output.split("[0000]", 1)[1])
-        self.assertIn("IOMMU group: 12", output)
+        self.assertNotIn("IOMMU group: 12", output)
         self.assertNotIn("Access denied", output)
         self.assertIsNone(devices[-1].iommu_group)
         self.assertIn("Driver: mock-eth-driver", output)
@@ -166,7 +173,10 @@ class PciTreeTests(unittest.TestCase):
 
         self.assertIn("Link: Gen2 x4 < Cap: Gen4 x8", output)
         self.assertIn("ASPM: L0s-, L1+", output)
-        self.assertIn("prog-if 00 [Normal decode]", output)
+        if sys.platform.startswith("linux"):
+            self.assertIn("prog-if 00 [Normal decode]", output)
+        else:
+            self.assertNotIn("prog-if", output)
         self.assertRegex(output, r"(?m)^│ │ +Link: Gen2 x4")
         self.assertRegex(output, r"(?m)^│ │ +ASPM: L0s-, L1\+")
         without_link_info = render_tree(parse_lspci_output(SAMPLE, verbosity=0))
@@ -204,9 +214,10 @@ class PciTreeTests(unittest.TestCase):
         self.assertNotIn("IOMMU group: 42", default_output)
         self.assertNotIn("Link:", default_output)
         self.assertNotIn("Driver:", default_output)
-        self.assertIn("IOMMU group: 42", verbose_output)
-        self.assertNotIn("Link:", verbose_output)
-        self.assertIn("ACPI: GPP0.DEV0", verbose_output)
+        self.assertNotIn("IOMMU group: 42", verbose_output)
+        self.assertIn("Link:", verbose_output)
+        self.assertNotIn("ASPM:", verbose_output)
+        self.assertNotIn("ACPI:", verbose_output)
         self.assertIn("Link:", very_verbose_output)
         self.assertIn("ASPM:", very_verbose_output)
         self.assertIn("ACPI: \\_SB_.TEST0.GPP0.DEV0", very_verbose_output)
@@ -222,9 +233,9 @@ class PciTreeTests(unittest.TestCase):
             details,
             [
                 "Driver: test-driver",
-                "IOMMU group: 42",
                 "Link: Gen4 x8",
                 "ASPM: L0s-, L1+",
+                "IOMMU group: 42",
                 "ACPI: \\_SB_.TEST0.GPP0.DEV0",
             ],
         )
@@ -236,7 +247,7 @@ class PciTreeTests(unittest.TestCase):
             "pcitree.read_firmware_node",
             return_value="platform/device-123\n",
         ):
-            output = render_tree(devices, verbosity=1)
+            output = render_tree(devices, verbosity=2)
 
         self.assertIn("Firmware node: platform/device-123", output)
         self.assertNotIn("Firmware Node:", output)
@@ -297,11 +308,11 @@ class PciTreeTests(unittest.TestCase):
 
     def test_verbose_cli_option(self):
         cases = (
-            (["-v"], "ACPI: GPP0.DEV0", False),
-            (["-vv"], "ACPI: \\_SB_.TEST0.GPP0.DEV0", True),
+            (["-v"], None, True, False),
+            (["-vv"], "ACPI: \\_SB_.TEST0.GPP0.DEV0", True, True),
         )
 
-        for argv, expected_acpi, has_link_details in cases:
+        for argv, expected_acpi, has_link_details, has_very_verbose_details in cases:
             with self.subTest(argv=argv):
                 with (
                     patch("pcitree.geteuid", return_value=0),
@@ -316,11 +327,47 @@ class PciTreeTests(unittest.TestCase):
                     self.assertEqual(main(argv), 0)
 
                 output = print_output.call_args.args[0]
-                self.assertIn("IOMMU group: 42", output)
-                self.assertIn(expected_acpi, output)
+                self.assertEqual("IOMMU group: 42" in output, has_very_verbose_details)
+                if expected_acpi is not None:
+                    self.assertIn(expected_acpi, output)
+                else:
+                    self.assertNotIn("ACPI:", output)
                 self.assertEqual("Link: Gen4 x8" in output, has_link_details)
 
-    def test_very_verbose_non_root_warns_about_link_and_aspm_info(self):
+    def test_macos_non_root_requires_elevation_at_every_verbosity(self):
+        for argv in ([], ["-v"], ["-vv"]):
+            with self.subTest(argv=argv):
+                stderr = StringIO()
+                with (
+                    patch("pcitree.sys_platform", "darwin"),
+                    patch("pcitree.geteuid", return_value=1000),
+                    patch("pcitree.subprocess.run") as run,
+                    redirect_stderr(stderr),
+                ):
+                    run.return_value.stdout = SAMPLE
+                    self.assertEqual(main(argv), 1)
+
+                self.assertIn("Elevated privileges are required", stderr.getvalue())
+
+    def test_freebsd_non_root_warns_only_for_link_verbosity(self):
+        for argv, should_warn in (([], False), (["-v"], True), (["-vv"], True)):
+            with self.subTest(argv=argv):
+                stderr = StringIO()
+                stdout = StringIO()
+                with (
+                    patch("pcitree.sys_platform", "freebsd"),
+                    patch("pcitree.geteuid", return_value=1000),
+                    patch("pcitree.subprocess.run") as run,
+                    redirect_stderr(stderr),
+                    redirect_stdout(stdout),
+                ):
+                    run.return_value.stdout = SAMPLE
+                    self.assertEqual(main(argv), 0)
+
+                warning = "Link and ASPM information may be unavailable"
+                self.assertEqual(warning in stderr.getvalue(), should_warn)
+
+    def test_non_root_no_link_warning_at_default_verbosity(self):
         stderr = StringIO()
         stdout = StringIO()
         with (
@@ -330,12 +377,9 @@ class PciTreeTests(unittest.TestCase):
             redirect_stdout(stdout),
         ):
             run.return_value.stdout = SAMPLE
-            self.assertEqual(main(["-vv"]), 0)
+            self.assertEqual(main([]), 0)
 
-        self.assertIn(
-            "Some link and ASPM information may be unavailable without elevated privileges",
-            stderr.getvalue(),
-        )
+        self.assertNotIn("Link and ASPM", stderr.getvalue())
 
     def test_upstream_selection_includes_parents_without_siblings(self):
         devices = parse_lspci_output(SAMPLE, verbosity=0)
