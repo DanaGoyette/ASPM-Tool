@@ -1,57 +1,17 @@
-# ASPM-Tool
-`aspm-tool.py` is a python script that can read and modify PCI ASPM settings using `lspci` and `setpci`.
+# PCI Tools
 
-The tool can set ASPM settings. It can list devices, their current settings, and what settings they claim to support. You can set with `auto`, and it will configure all devices.
-You can also specify PCI devices by their address and mode to force a particular configuration if needed.
+A collection of Python utilities for inspecting PCI/PCIe devices, displaying
+PCI topology, and examining or modifying PCIe Active State Power Management
+(ASPM) settings.
 
-#### Warning
-This tool uses setpci to perform writes to PCI device configuration registers based on parsing of lspci output.
-After adjusting ASPM using setpci, a suspend/resume cycle might reset the ASPM controls.
+The utilities are standalone and can be used independently:
 
-Where possible, it's better to control ASPM using [sysfs attributes](https://github.com/torvalds/linux/commit/72ea91afbfb08619696ccde610ee4d0d29cf4a1d).
-Those attributes don't seem to show up on every device, especially if FADT denies ASPM and `pcie_aspm=force` is not set.
-Some devices or drivers even ignore writes to those attributes.
+- **pcitree.py**: Displays PCI device hierarchy and additional diagnostic
+  information, with support for Linux, Windows, macOS, and FreeBSD.
+- **aspm-tool.py**: Inspects and modifies PCIe ASPM settings using `lspci`
+  and `setpci`.
 
-Some devices claim ASPM support, but then fall over when you try to use it.
-For example, Intel Thunderbolt controllers claim to support L0s and L1,
-but send tons of AER errors if you enable L0s. L1 seems to be okay though.
-
-The `ASPM_AUTO_OVERRIDES` table in `aspm-tool.py` provides entries to disable problematic modes on such devices.
-
-#### Requirements
-Uses only built-in python modules, but does require at least python3.7 and `pciutils` to be installed, namely `lspci` and `setpci`. It is standalone, so doesn't need `aspm.py` or any other files to run.
-
-#### Usage
-```
-./aspm-tool.py --help
-usage: aspm-tool.py [-h] [-d DEVICE] [-s {auto,disable,L0s,L1,L0s_AND_L1}] [-v]
-
-View and set PCI device's ASPM settings.
-
-Will print out all device details by default.
-
-options:
-	-h, --help      show this help message and exit
-	-d DEVICE, --device DEVICE
-                  Specify device address. Can be just the endpoint or root/endpoint.
-                  Eg '00:02.0' or '00:08.1/04:00.5'
-	-s {auto,disable,L0s,L1,L0s_AND_L1}, --set {auto,disable,L0s,L1,L0s_AND_L1}
-                  Set ASPM mode, auto will set according to device's reported capability.
-                  Combine with -d to specify a particular device to apply the setting to.
-	-v, --verbose   Verbose output when setting.
-
-examples:
-	List all devices:
-	aspm-tool.py
-
-	Set all devices according to their claimed capability:
-	aspm-tool.py -s auto
-
-	Disable ASPM on device with address 00:08.1:
-	aspm-tool.py -d 00:08.1 -s disable
-```
-
-#### PCI tree
+## PCITree
 `pcitree.py` prints the PCI hierarchy from `lspci` output.
 
 This requires pciutils to be installed, specifically for `lspci`.
@@ -93,6 +53,56 @@ device, rather than from the domain.
 ./pcitree.py --downstream 0000:00:01.0
 ```
 
+## ASPM-Tool
+`aspm-tool.py` is a python script that can read and modify PCI ASPM settings using `lspci` and `setpci`.
+
+The tool can set ASPM settings. It can list devices, their current settings, and what settings they claim to support. You can set with `auto`, and it will configure all devices.
+You can also specify PCI devices by their address and mode to force a particular configuration if needed.
+
+#### Warning
+This tool uses setpci to perform writes to PCI device configuration registers based on parsing of lspci output.
+After adjusting ASPM using setpci, a suspend/resume cycle might reset the ASPM controls.
+
+Where possible, it's better to control ASPM using [sysfs attributes](https://github.com/torvalds/linux/commit/72ea91afbfb08619696ccde610ee4d0d29cf4a1d).
+Those attributes don't seem to show up on every device, especially if FADT denies ASPM and `pcie_aspm=force` is not set.
+Some devices or drivers even ignore writes to those attributes.
+
+Some devices claim ASPM support, but then fall over when you try to use it.
+For example, Intel Thunderbolt controllers claim to support L0s and L1,
+but send tons of AER errors if you enable L0s. L1 seems to be okay though.
+
+The `ASPM_AUTO_OVERRIDES` table in `aspm-tool.py` provides entries to disable problematic modes on such devices.
+
+#### Usage
+```
+./aspm-tool.py --help
+usage: aspm-tool.py [-h] [-d DEVICE] [-s {auto,disable,L0s,L1,L0s_AND_L1}] [-v]
+
+View and set PCI device's ASPM settings.
+
+Will print out all device details by default.
+
+options:
+	-h, --help      show this help message and exit
+	-d DEVICE, --device DEVICE
+                  Specify device address. Can be just the endpoint or root/endpoint.
+                  Eg '00:02.0' or '00:08.1/04:00.5'
+	-s {auto,disable,L0s,L1,L0s_AND_L1}, --set {auto,disable,L0s,L1,L0s_AND_L1}
+                  Set ASPM mode, auto will set according to device's reported capability.
+                  Combine with -d to specify a particular device to apply the setting to.
+	-v, --verbose   Verbose output when setting.
+
+examples:
+	List all devices:
+	aspm-tool.py
+
+	Set all devices according to their claimed capability:
+	aspm-tool.py -s auto
+
+	Disable ASPM on device with address 00:08.1:
+	aspm-tool.py -d 00:08.1 -s disable
+```
+
 # pciutils on Windows
 
 The pciutils package installed through WinGet has a path-resolution issue.
@@ -109,10 +119,26 @@ Workaround:
 
 This allows lspci.exe to run directly rather than through the problematic symlink.
 
-# ASPM
+# Requirements
+Uses only built-in python modules, but does require at least python3.7 and `pciutils` to be installed, namely `lspci` and `setpci`. It is standalone, so doesn't need `aspm.py` or any other files to run.
 
-`aspm-tool.py` was based on z8's [`aspm.py`](https://github.com/0x666690/ASPM).
+## Attribution
 
-`ASPMEnabler` is an EFI executable that patches the FADT ACPI table, based on S0ixEnabler by James Swineson.
+This repository was originally forked from https://github.com/Bootlessjam/ASPM-Tool.
 
-For more information please see this blog post: [https://z8.re/blog/aspm](https://z8.re/blog/aspm)
+`aspm-tool.py` was originally based on
+[z8's aspm.py](https://github.com/0x666690/ASPM)
+and has since been substantially modified and extended.
+
+`pcitree.py` was developed separately as a PCI topology and diagnostic utility.
+
+## Development
+
+GitHub Copilot was used extensively in developing `pcitree.py` and in
+modifying and extending `aspm-tool.py`.
+
+These changes involved iterative testing, debugging, and refinement on
+real hardware across multiple operating systems.
+
+This statement applies only to my contributions, not to the original
+upstream projects.
