@@ -162,15 +162,15 @@ def setpci_write(dev, offset, size, value):
     subprocess.check_call(["setpci", "-s", dev, f"{hex(offset)}.{size}={hex(value)}"])
 
 
-def pretty_print_l1ss_lspci(lspci_text, title='L1 Substates info from lspci -vv'):
+def pretty_print_l1ss_lspci(lspci_text, title='L1 Substates info from lspci -vv', indent='  '):
     # Print textual lines from lspci about the L1Sub fields if present
-    print(title)
+    print(f'{indent}{title}')
     lines = lspci_text.splitlines()
     last_line_num = len(lines)
     for line_num, line in enumerate(lines, start=1):
         if 'L1Sub' in line or 'L1 PM Substates' in line:
             padded_num = pad_number(line_num, last_line_num)
-            print(f"  {padded_num}: {line.strip()}")
+            print(f"{indent}  {padded_num}: {line.strip()}")
 
 POLICIES = {
     "off":  0x00,
@@ -179,18 +179,18 @@ POLICIES = {
 }
 
 CAP_AND_CTL_COMMON_NAMES = OrderedDict([
-    ('pci_pm_l1_2', 'PCI-PM L1.2'),
-    ('pci_pm_l1_1', 'PCI-PM L1.1'),
-    ('aspm_l1_2', 'ASPM L1.2'),
     ('aspm_l1_1', 'ASPM L1.1'),
+    ('aspm_l1_2', 'ASPM L1.2'),
+    ('pci_pm_l1_1', 'PCI-PM L1.1'),
+    ('pci_pm_l1_2', 'PCI-PM L1.2'),
 ])
 
 CAP_AND_CTL_STATE_DESCS = {
     (None, None): None,
     (None, False): 'Disabled',
     (None, True): 'Enabled',
-    (False, False): None,
-    (False, True): 'Forced enabled (unsupported)',
+    (False, False): None, # don't bother mentioning unsupported substates...
+    (False, True): 'Forced enabled (unsupported)', # ... unless it's set very weirdly
     (True, False): 'Disabled',
     (True, True): 'Enabled'
 }
@@ -228,7 +228,13 @@ def parse_l1subctl2(reg_val):
             (reg_val >> 8) & 0x3,
     }
 
-def pretty_print_l1subcap(cap_val, offset, indent=''):
+def decode_t_power_on(value, scale):
+    scale_us = { 0: 2, 1: 10, 2: 100 }
+    if scale not in scale_us:
+        return None
+    return value * scale_us[scale]
+
+def pretty_print_l1subcap(cap_val, offset, indent='    '):
     cap_info = parse_l1subcap(cap_val)
     print(f"{indent}[0x{offset:x}] L1SUBCAP=0x{cap_val:08x}")
     for key, name in CAP_AND_CTL_COMMON_NAMES.items():
@@ -237,7 +243,7 @@ def pretty_print_l1subcap(cap_val, offset, indent=''):
     if cap_info['l1_pm_substates']:
         print(f"{indent}  L1 PM Substates: Supported")
 
-def pretty_print_l1subctl1(ctl1_val, offset, indent='', cap_val=None):
+def pretty_print_l1subctl1(ctl1_val, offset, cap_val=None, indent='    '):
     ctl1_info = parse_l1subctl1(ctl1_val)
     cap_info = parse_l1subcap(cap_val) if cap_val is not None else None
     print(f"{indent}[0x{offset:x}] L1SUBCTL1=0x{ctl1_val:08x}")
@@ -247,13 +253,7 @@ def pretty_print_l1subctl1(ctl1_val, offset, indent='', cap_val=None):
         if state:
             print(f"{indent}  {name}: {state}")
 
-def decode_t_power_on(value, scale):
-    scale_us = { 0: 2, 1: 10, 2: 100 }
-    if scale not in scale_us:
-        return None
-    return value * scale_us[scale]
-
-def pretty_print_l1subctl2(ctl2_val, offset, indent=''):
+def pretty_print_l1subctl2(ctl2_val, offset, indent='    '):
     ctl2_info = parse_l1subctl2(ctl2_val)
     print(f"{indent}[0x{offset:x}] L1SUBCTL2=0x{ctl2_info['raw']:08x}")
     power_val = ctl2_info['t_power_on_value']
@@ -273,9 +273,9 @@ def read_regs_from_setpci(dev, offset):
     ctl2 = setpci_read(dev, ctl2_off, 'L')
     return {'L1SUBCAP': cap, 'L1SUBCTL1': ctl1, 'L1SUBCTL2': ctl2}
 
-def pretty_print_l1ss_raw(offset, regs):
+def pretty_print_l1ss_raw(offset, regs, indent='  '):
     """Print L1SUB registers nicely formatted."""
-    print(f"L1 Substates from registers: [0x{offset:x}]")
+    print(f"{indent}L1 Substates from registers: [0x{offset:x}]")
     cap_off = offset + 0x04
     ctl1_off = offset + 0x08
     ctl2_off = offset + 0x0c
@@ -284,9 +284,9 @@ def pretty_print_l1ss_raw(offset, regs):
         cap_val = regs['L1SUBCAP']
         ctl1_val = regs['L1SUBCTL1']
         ctl2_val = regs['L1SUBCTL2']
-        pretty_print_l1subcap(cap_val, cap_off, '  ')
-        pretty_print_l1subctl1(ctl1_val, ctl1_off, '  ', cap_val)
-        pretty_print_l1subctl2(ctl2_val, ctl2_off, '  ')
+        pretty_print_l1subcap(cap_val, cap_off)
+        pretty_print_l1subctl1(ctl1_val, ctl1_off, cap_val)
+        pretty_print_l1subctl2(ctl2_val, ctl2_off)
     else:
         print(f"  L1SUBCAP  @ 0x{cap_off:x}: (unknown)")
         print(f"  L1SUBCTL1 @ 0x{ctl1_off:x}: (unknown)")
@@ -343,9 +343,79 @@ def default_l1ss_write_for_level(level):
     return 0x0F, POLICIES[level]
 
 
+def list_device_addresses():
+    """Return every PCI device address reported by lspci -D."""
+    try:
+        result = subprocess.run(["lspci", "-D"], check=True, capture_output=True, text=True)
+    except FileNotFoundError:
+        print("lspci was not found", file=sys.stderr)
+        return None
+    except subprocess.CalledProcessError as error:
+        message = error.stderr.strip() or f"exited with status {error.returncode}"
+        print(f"lspci failed: {message}", file=sys.stderr)
+        return None
+
+    addresses = []
+    for line in result.stdout.splitlines():
+        match = re.match(r"^\s*(\S+)\s+", line)
+        if match:
+            addresses.append(match.group(1))
+    return addresses
+
+
+def inspect_device(busid, decoded_txt, raw_txt, verbose=False, offline_mode=False, on_error='exit'):
+    """Inspect one device and print the same header/status details used for listing."""
+    device_line = next(
+        (line.strip() for line in decoded_txt.splitlines() if line.strip()),
+        busid,
+    )
+    print(device_line)
+
+    try:
+        offset = find_l1ss_offset_from_raw(raw_txt)
+    except ValueError as e:
+        message = f'Could not locate L1 PM Substates capability: {e}'
+        if on_error == 'continue':
+            print(f'  {message}')
+            return None
+        print(message)
+        sys.exit(2)
+
+    if offset is None:
+        message = 'No L1 PM Substates extended capability (ID 0x001e) found.'
+        if on_error == 'continue':
+            print(f'  {message}')
+            return None
+        print(message)
+        sys.exit(1)
+
+    if offline_mode:
+        regs = read_regs_from_raw(raw_txt, offset)
+    else:
+        regs = read_regs_from_setpci(busid, offset)
+    if regs is None:
+        message = f'Could not read L1SS registers for {busid} at 0x{offset:x}.'
+        if on_error == 'continue':
+            print(f'  {message}')
+            return None
+        print(message)
+        sys.exit(2)
+
+    print_l1ss_status(offset, regs)
+
+    if verbose:
+        print()
+        pretty_print_l1ss_lspci(decoded_txt)
+        print()
+        pretty_print_l1ss_raw(offset, regs=regs)
+
+    return offset, regs
+
+
+
 def main():
     parser = argparse.ArgumentParser(description='L1 Substates tool (single device)')
-    parser.add_argument('-d', '--device', required=True, help="PCI device (eg 0000:01:00.0 or 01:00.0)")
+    parser.add_argument('-d', '--device', help="PCI device (eg 0000:01:00.0 or 01:00.0)")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument('--write', action='store_true', help='Set the discovered L1SS control register')
     actions.add_argument('--trial', action='store_true', help='Temporarily set L1SS bits then restore after --wait seconds')
@@ -357,6 +427,27 @@ def main():
     parser.add_argument('--lspci-file', help='Use a saved lspci -vv output file instead of running lspci')
     parser.add_argument('--lspci-raw-file', help='Use a saved lspci -xxxx raw output file instead of running lspci -xxxx')
     args = parser.parse_args()
+
+    has_action = args.write or args.trial or args.restore
+    if not args.device:
+        if has_action or args.force or args.level or args.lspci_file or args.lspci_raw_file:
+            parser.error('--device is required for any action')
+        addresses = list_device_addresses()
+        if addresses is None:
+            sys.exit(1)
+        if not addresses:
+            print("No PCI devices found.")
+            return
+
+        for index, address in enumerate(addresses):
+            if index:
+                print()
+            domain, devaddr = parse_pci_address(address)
+            busid = f"{domain}:{devaddr}"
+            decoded_txt = run_lspci_vv(busid)
+            raw_txt = run_lspci_raw(busid)
+            inspect_device(busid, decoded_txt, raw_txt, args.verbose, on_error='continue')
+        return
 
     if (args.write or args.trial) and not args.level:
         parser.error('--write and --trial require --level')
@@ -400,39 +491,19 @@ def main():
     if offline_mode:
         print('OFFLINE MODE: using saved lspci output; write/trial/restore disabled')
 
-    device_line = next(
-        (line.strip() for line in decoded_txt.splitlines() if line.strip()),
+    inspected = inspect_device(
         busid,
+        decoded_txt,
+        raw_txt,
+        args.verbose,
+        offline_mode=offline_mode,
     )
-    print(device_line)
+    if inspected is None:
+        return
 
-    try:
-        offset = find_l1ss_offset_from_raw(raw_txt)
-    except ValueError as e:
-        print(f'Could not locate L1 PM Substates capability: {e}')
-        sys.exit(2)
-
-    if offset is None:
-        print('No L1 PM Substates extended capability (ID 0x001e) found.')
-        sys.exit(1)
-
+    offset, regs = inspected
     ctl1_off = offset + 0x08
-    if offline_mode:
-        regs = read_regs_from_raw(raw_txt, offset)
-    else:
-        regs = read_regs_from_setpci(busid, offset)
-    if regs is None:
-        print(f'Could not read L1SS registers for {busid} at 0x{offset:x}.')
-        sys.exit(2)
-
     ctl1_val_orig = regs['L1SUBCTL1']
-    print_l1ss_status(offset, regs)
-
-    if args.verbose:
-        print()
-        pretty_print_l1ss_lspci(decoded_txt)
-        print()
-        pretty_print_l1ss_raw(offset, regs=regs)
 
     if args.restore:
         if offline_mode:

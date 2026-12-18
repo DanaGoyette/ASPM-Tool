@@ -86,10 +86,10 @@ class L1SSToolTests(unittest.TestCase):
             output.getvalue().splitlines(),
             [
                 "  L1 PM Substates @ 0x200",
-                "    PCI-PM L1.2: Disabled",
-                "    PCI-PM L1.1: Enabled",
-                "    ASPM L1.2: Disabled",
                 "    ASPM L1.1: Enabled",
+                "    ASPM L1.2: Disabled",
+                "    PCI-PM L1.1: Enabled",
+                "    PCI-PM L1.2: Disabled",
             ],
         )
 
@@ -130,6 +130,83 @@ class L1SSToolTests(unittest.TestCase):
         self.assertIn(device_header, output.getvalue())
         self.assertNotIn(f"Device: {device_header}", output.getvalue())
         self.assertIn("No L1 PM Substates extended capability", output.getvalue())
+
+    def test_no_args_lists_all_devices_with_single_device_output(self):
+        output = StringIO()
+        addresses = ["0000:00:06.0", "0000:01:00.0"]
+        headers = {
+            "0000:00:06.0": "0000:00:06.0 PCI bridge [0604]: Root Port",
+            "0000:01:00.0": "0000:01:00.0 Ethernet controller [0200]: NIC",
+        }
+
+        with patch.object(sys, "argv", ["l1ss-tool.py"]):
+            with patch.object(
+                l1ss_tool,
+                "list_device_addresses",
+                return_value=addresses,
+            ):
+                with patch.object(
+                    l1ss_tool,
+                    "run_lspci_vv",
+                    side_effect=lambda address: f"\n{headers[address]}\n",
+                ):
+                    with patch.object(
+                        l1ss_tool,
+                        "run_lspci_raw",
+                        side_effect=lambda address: raw_dump(bytearray(0x200)),
+                    ):
+                        with patch.object(
+                            l1ss_tool,
+                            "inspect_device",
+                            return_value=None,
+                        ) as inspect:
+                            with redirect_stdout(output):
+                                l1ss_tool.main()
+
+        self.assertEqual(inspect.call_count, 2)
+        inspected_addresses = [call.args[0] for call in inspect.call_args_list]
+        self.assertEqual(inspected_addresses, addresses)
+
+    def test_verbose_no_args_passes_verbose_to_all_device_inspection(self):
+        output = StringIO()
+        with patch.object(sys, "argv", ["l1ss-tool.py", "-v"]):
+            with patch.object(
+                l1ss_tool,
+                "list_device_addresses",
+                return_value=["0000:00:06.0"],
+            ):
+                with patch.object(
+                    l1ss_tool,
+                    "run_lspci_vv",
+                    return_value="0000:00:06.0 PCI bridge",
+                ):
+                    with patch.object(
+                        l1ss_tool,
+                        "run_lspci_raw",
+                        return_value=raw_dump(bytearray(0x200)),
+                    ):
+                        with patch.object(
+                            l1ss_tool,
+                            "inspect_device",
+                            return_value=None,
+                        ) as inspect:
+                            with redirect_stdout(output):
+                                l1ss_tool.main()
+
+        self.assertTrue(inspect.call_args.args[3])
+
+    def test_every_command_requires_a_device(self):
+        error = StringIO()
+        with patch.object(
+            sys,
+            "argv",
+            ["l1ss-tool.py", "--write", "--level", "l1.1"],
+        ), redirect_stderr(error):
+            with self.assertRaises(SystemExit) as exit_info:
+                l1ss_tool.main()
+
+        self.assertEqual(exit_info.exception.code, 2)
+        self.assertIn("--device is required for any action", error.getvalue())
 
 
 if __name__ == "__main__":
