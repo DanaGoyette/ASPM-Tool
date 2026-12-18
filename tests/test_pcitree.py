@@ -2,6 +2,7 @@ import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+from pathlib import PurePosixPath
 from unittest.mock import patch
 
 from pcitree import (
@@ -123,7 +124,7 @@ class PciTreeTests(unittest.TestCase):
         )
 
     def test_windows_always_suppresses_prog_if(self):
-        with patch("pcitree.sys_platform", "win32"):
+        with patch("pcitree.platform_name", "win32"):
             devices = parse_lspci_output(SAMPLE, verbosity=2)
             output = render_tree(devices, verbosity=2)
 
@@ -257,7 +258,7 @@ class PciTreeTests(unittest.TestCase):
     def test_firmware_node_reads_sysfs_path(self):
         devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
         with (
-            patch("pcitree.sys.platform", "linux"),
+            patch("pcitree.platform_name", "linux"),
             patch(
                 "pcitree.read_sysfs_file",
                 return_value="\\_SB_.TEST0.GPP0.DEV0",
@@ -283,7 +284,7 @@ class PciTreeTests(unittest.TestCase):
     def test_firmware_node_read_errors_are_ignored(self):
         devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
         with (
-            patch("pcitree.sys.platform", "linux"),
+            patch("pcitree.platform_name", "linux"),
             patch("pcitree.read_sysfs_file", return_value=None),
         ):
             self.assertIsNone(read_firmware_node(devices[0]))
@@ -297,7 +298,7 @@ class PciTreeTests(unittest.TestCase):
     def test_sysfs_file_is_not_read_on_non_linux_platforms(self):
         devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
         with (
-            patch("pcitree.sys.platform", "darwin"),
+            patch("pcitree.platform_name", "darwin"),
             patch(
                 "pcitree.read_sysfs_file",
                 side_effect=AssertionError("unexpected sysfs file read attempt"),
@@ -310,7 +311,7 @@ class PciTreeTests(unittest.TestCase):
     def test_of_node_is_not_read_on_non_linux_platforms(self):
         devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
         with (
-            patch("pcitree.sys.platform", "darwin"),
+            patch("pcitree.platform_name", "darwin"),
             patch(
                 "pcitree.read_sysfs_link",
                 side_effect=AssertionError("unexpected sysfs link read attempt"),
@@ -320,27 +321,34 @@ class PciTreeTests(unittest.TestCase):
 
         read_link.assert_not_called()
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "sysfs is only available on Linux")
     def test_of_node_returns_relative_devicetree_path(self):
         devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
-        with patch(
-            "pcitree.read_sysfs_link",
-            return_value=__import__("pathlib").Path("/sys/firmware/devicetree/base/soc/pci@0"),
+        with (
+            patch("pcitree.platform_name", "linux"),
+            patch(
+                "pcitree.read_sysfs_link",
+                return_value=PurePosixPath("/sys/firmware/devicetree/base/soc/pci@0"),
+            ),
         ):
             self.assertEqual(
                 read_of_node(devices[0]),
                 "/soc/pci@0",
             )
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "sysfs is only available on Linux")
     def test_of_node_discarded_if_outside_devicetree_base(self):
         devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
-        with patch("pcitree.read_sysfs_link", return_value=None):
+        with (
+            patch("pcitree.platform_name", "linux"),
+            patch("pcitree.read_sysfs_link", return_value=None),
+        ):
             self.assertIsNone(read_of_node(devices[0]))
 
-        with patch(
-            "pcitree.read_sysfs_link",
-            return_value=__import__("pathlib").Path("/sys/firmware/not-devicetree/whatever"),
+        with (
+            patch("pcitree.platform_name", "linux"),
+            patch(
+                "pcitree.read_sysfs_link",
+                return_value=PurePosixPath("/sys/firmware/not-devicetree/whatever"),
+            ),
         ):
             self.assertIsNone(read_of_node(devices[0]))
 
@@ -394,7 +402,7 @@ class PciTreeTests(unittest.TestCase):
             with self.subTest(argv=argv):
                 stderr = StringIO()
                 with (
-                    patch("pcitree.sys_platform", "darwin"),
+                    patch("pcitree.platform_name", "darwin"),
                     patch("pcitree.geteuid", return_value=1000),
                     patch("pcitree.subprocess.run") as run,
                     redirect_stderr(stderr),
@@ -410,7 +418,7 @@ class PciTreeTests(unittest.TestCase):
                 stderr = StringIO()
                 stdout = StringIO()
                 with (
-                    patch("pcitree.sys_platform", "freebsd"),
+                    patch("pcitree.platform_name", "freebsd"),
                     patch("pcitree.geteuid", return_value=1000),
                     patch("pcitree.subprocess.run") as run,
                     redirect_stderr(stderr),

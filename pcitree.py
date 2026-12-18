@@ -11,14 +11,14 @@ import sys
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from typing import Callable
 
 geteuid:  Callable[[], int] | None = getattr(os, "geteuid", None)
-sys_platform: str = getattr(sys, "platform")
+platform_name: str = getattr(sys, "platform")
 
 PROG_IF_VERBOSITY = 2 # Non-Windows only
 PROG_IF_INVALID_PLATFORMS = ['win32'] # pciutils on Windows uses emulated config space that returns prog-if 0
@@ -93,27 +93,27 @@ def _clean_description(description: str) -> str:
 
 
 def read_sysfs_file(device: Device, *path_parts: str) -> str | None:
-    if not sys_platform.startswith("linux"):
+    if not sys.platform.startswith("linux"): # use the real platform, not the mockable helper
             return None
-    full_path = Path(
+    full_path = PurePosixPath(
         "/sys/bus/pci/devices",
         f"{device.domain}:{device.address}",
         *path_parts
     )
     try:
-        with full_path.open() as f:
+        with open(full_path.as_posix()) as f:
             value = f.read().strip()
     except OSError:
         return None
     return value or None
 
 def read_firmware_node(device: Device) -> str | None:
-    if not sys.platform.startswith("linux"):
+    if not platform_name.startswith("linux"):
         return None
     return read_sysfs_file(device, "firmware_node", "path")
 
-def read_sysfs_link(device: Device, *path_parts: str) -> Path | None:
-    if not sys.platform.startswith("linux"):
+def read_sysfs_link(device: Device, *path_parts: str) -> PurePosixPath | None:
+    if not sys.platform.startswith("linux"): # use the real platform, not the mockable helper
         return None
 
     full_path = Path(
@@ -125,12 +125,13 @@ def read_sysfs_link(device: Device, *path_parts: str) -> Path | None:
     try:
         if not full_path.is_symlink():
             return None
-        return full_path.resolve(strict=True)
+        resolved = full_path.resolve(strict=True)
+        return PurePosixPath("/", *resolved.parts)
     except OSError:
         return None
 
 def read_of_node(device: Device) -> str | None:
-    if not sys.platform.startswith("linux"):
+    if not platform_name.startswith("linux"):
         return None
 
     of_node = read_sysfs_link(device, "of_node")
@@ -138,7 +139,9 @@ def read_of_node(device: Device) -> str | None:
         return None
 
     try:
-        return f"/{of_node.relative_to('/sys/firmware/devicetree/base')}"
+        dt_base = PurePosixPath("/sys/firmware/devicetree/base")
+        relative_node = of_node.relative_to(dt_base)
+        return f"/{relative_node.as_posix()}"
     except (OSError, ValueError):
         return None
 
@@ -260,7 +263,7 @@ def _parse_device(
     else:
         link = None
 
-    if verbosity >= PROG_IF_VERBOSITY and sys_platform not in PROG_IF_INVALID_PLATFORMS:
+    if verbosity >= PROG_IF_VERBOSITY and platform_name not in PROG_IF_INVALID_PLATFORMS:
         description = fields[1]
     else:
         description = _clean_description(fields[1])
@@ -491,7 +494,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if geteuid is not None and geteuid() != 0:
-        if sys_platform == "darwin":
+        if platform_name == "darwin":
             print(
                 "pcitree.py: Error: Elevated privileges are required for PCI access on macOS",
                 file=sys.stderr,
@@ -558,9 +561,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    if hasattr(sys.stdout, "reconfigure"):
+    stdout_reconfigure = getattr(sys.stdout, 'reconfigure')
+    if stdout_reconfigure:
         try:
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+            stdout_reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, LookupError, ValueError):
             pass
     raise SystemExit(main())
