@@ -93,6 +93,29 @@ class L1SSToolTests(unittest.TestCase):
             ],
         )
 
+    def test_decodes_power_on_time_from_l1subctl2_fields(self):
+        ctl2_info = l1ss_tool.parse_l1subctl2(0x000000A8)
+
+        self.assertEqual(ctl2_info["t_power_on_value"], 21)
+        self.assertEqual(ctl2_info["t_power_on_scale"], 0)
+        self.assertEqual(
+            l1ss_tool.decode_t_power_on(
+                ctl2_info["t_power_on_value"],
+                ctl2_info["t_power_on_scale"],
+            ),
+            42,
+        )
+
+    def test_prints_lspci_matching_power_on_time(self):
+        output = StringIO()
+
+        with redirect_stdout(output):
+            l1ss_tool.pretty_print_l1subctl2(0x000000A8, 0x208)
+
+        self.assertIn("Power On Value: 21", output.getvalue())
+        self.assertIn("Power On Scale: 0", output.getvalue())
+        self.assertIn("(Power On Time) 42 us", output.getvalue())
+
     def test_cli_rejects_manual_register_offsets(self):
         error = StringIO()
         with patch.object(

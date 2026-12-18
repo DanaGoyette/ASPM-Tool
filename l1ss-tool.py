@@ -218,14 +218,10 @@ def parse_l1subctl1(reg_val):
 def parse_l1subctl2(reg_val):
     return {
         "raw": reg_val,
-
-        # bits 0-7
-        "t_power_on_value":
-            reg_val & 0xff,
-
-        # bits 8-9
-        "t_power_on_scale":
-            (reg_val >> 8) & 0x3,
+        # T_POWER_ON_VALUE is in bits 7:3; bits 2:0 hold the scale and reserved bit.
+        "t_power_on_value": (reg_val >> 3) & 0x1f,
+        # T_POWER_ON_SCALE is in bits 1:0.
+        "t_power_on_scale": reg_val & 0x3,
     }
 
 def decode_t_power_on(value, scale):
