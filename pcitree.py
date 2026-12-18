@@ -11,6 +11,7 @@ import sys
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -94,24 +95,52 @@ def _clean_description(description: str) -> str:
 def read_sysfs_file(device: Device, *path_parts: str) -> str | None:
     if not sys_platform.startswith("linux"):
             return None
-    full_path = os.path.join(
+    full_path = Path(
         "/sys/bus/pci/devices",
         f"{device.domain}:{device.address}",
         *path_parts
     )
     try:
-        with open(full_path) as f:
+        with full_path.open() as f:
             value = f.read().strip()
     except OSError:
         return None
     return value or None
-
 
 def read_firmware_node(device: Device) -> str | None:
     if not sys.platform.startswith("linux"):
         return None
     return read_sysfs_file(device, "firmware_node", "path")
 
+def read_sysfs_link(device: Device, *path_parts: str) -> Path | None:
+    if not sys.platform.startswith("linux"):
+        return None
+
+    full_path = Path(
+        "/sys/bus/pci/devices",
+        f"{device.domain}:{device.address}",
+        *path_parts
+    )
+
+    try:
+        if not full_path.is_symlink():
+            return None
+        return full_path.resolve(strict=True)
+    except OSError:
+        return None
+
+def read_of_node(device: Device) -> str | None:
+    if not sys.platform.startswith("linux"):
+        return None
+
+    of_node = read_sysfs_link(device, "of_node")
+    if of_node is None:
+        return None
+
+    try:
+        return f"/{of_node.relative_to('/sys/firmware/devicetree/base')}"
+    except (OSError, ValueError):
+        return None
 
 def _iter_device_blocks(output: str) -> Iterator[tuple[str, list[str]]]:
     """Yield headlines with their body lines, ending blocks at blank lines.
@@ -362,6 +391,9 @@ def render_tree(
                             output.append(f"{detail_prefix}{fw_label}: {fw_node}")
                         else:
                             output.append(f"{detail_prefix}{fw_label}: {fw_node_abbrev}")
+                    of_node = read_of_node(device)
+                    if of_node is not None:
+                        output.append(f'{detail_prefix}Devicetree: {of_node}')
 
                 append_branch(device.path, child_prefix)
 

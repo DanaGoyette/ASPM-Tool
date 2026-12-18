@@ -1,0 +1,30 @@
+[0004]
+└─┬00:00.0 PCI bridge [0604]: Qualcomm Technologies, Inc SC8380XP PCIe Root Complex [Snapdragon X / X Plus / X Elite] [17cb:0111] (prog-if 00 [Normal decode])
+  │   Link: Gen3 x2
+  │   ASPM: L1+
+  │   Devicetree: /soc@0/pci@1c08000/pcie@0
+  └──01:00.0 Network controller [0280]: Qualcomm Technologies, Inc NCM8x5/WCN785x Wi-Fi 7(802.11be) 320MHz 2x2 [FastConnect 7800] [17cb:1107] (rev 01)
+        Driver: ath12k_wifi7_pci
+        Link: Gen3 x2
+        ASPM: L0s-, L1+
+        Devicetree: /soc@0/pci@1c08000/pcie@0/wifi@0
+
+[0005]
+└─┬00:00.0 PCI bridge [0604]: Qualcomm Technologies, Inc SC8380XP PCIe Root Complex [Snapdragon X / X Plus / X Elite] [17cb:0111] (prog-if 00 [Normal decode])
+  │   Link: Gen3 x2
+  │   ASPM: L1+
+  │   Devicetree: /soc@0/pci@1c00000/pcie@0
+  └──01:00.0 Unassigned class [ff00]: Qualcomm Technologies, Inc SDX61/SDX62/SDX65 [Snapdragon 5G X6X-series] [17cb:0308]
+        Driver: mhi-pci-generic
+        Link: Gen3 x2 < Cap: Gen4 x2
+        ASPM: L0s-, L1+
+
+[0006]
+└─┬00:00.0 PCI bridge [0604]: Qualcomm Technologies, Inc SC8380XP PCIe Root Complex [Snapdragon X / X Plus / X Elite] [17cb:0111] (prog-if 00 [Normal decode])
+  │   Link: Gen4 x4
+  │   ASPM: L1+
+  │   Devicetree: /soc@0/pci@1bf8000/pcie@0
+  └──01:00.0 Non-Volatile memory controller [0108]: Phison Electronics Corporation PS5027-E27T PCIe4 NVMe Controller (DRAM-less) [1987:5027] (rev 01) (prog-if 02 [NVM Express])
+        Driver: nvme
+        Link: Gen4 x4
+        ASPM: L1+

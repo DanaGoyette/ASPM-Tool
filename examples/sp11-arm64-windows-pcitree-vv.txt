@@ -1,0 +1,17 @@
+[0004]
+└─┬00:00.0 PCI bridge [0604]: Qualcomm Technologies, Inc SC8380XP PCIe Root Complex [Snapdragon X / X Plus / X Elite] [17cb:0111]
+  └──01:00.0 Network controller [0280]: Qualcomm Technologies, Inc NCM8x5/WCN785x Wi-Fi 7(802.11be) 320MHz 2x2 [FastConnect 7800] [17cb:1107] (rev 01)
+        Driver: qcwlanhmt8380.sys
+        Driver Path: C:\Windows\System32\DriverStore\FileRepository\qcwlanhmt8380.inf_arm64_f6c170edbe88d474\qcwlanhmt8380.sys
+
+[0005]
+└─┬00:00.0 PCI bridge [0604]: Qualcomm Technologies, Inc SC8380XP PCIe Root Complex [Snapdragon X / X Plus / X Elite] [17cb:0111]
+  └──01:00.0 Unassigned class [ff00]: Qualcomm Technologies, Inc SDX61/SDX62/SDX65 [Snapdragon 5G X6X-series] [17cb:0308]
+        Driver: MhiHost.sys
+        Driver Path: C:\Windows\System32\DriverStore\FileRepository\surface_mhihost.inf_arm64_f8247248a2156330\MhiHost.sys
+
+[0006]
+└─┬00:00.0 PCI bridge [0604]: Qualcomm Technologies, Inc SC8380XP PCIe Root Complex [Snapdragon X / X Plus / X Elite] [17cb:0111]
+  └──01:00.0 Non-Volatile memory controller [0108]: Phison Electronics Corporation PS5027-E27T PCIe4 NVMe Controller (DRAM-less) [1987:5027] (rev 01)
+        Driver: stornvme.sys
+        Driver Path: C:\Windows\System32\drivers\stornvme.sys

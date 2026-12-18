@@ -8,6 +8,7 @@ from pcitree import (
     main,
     parse_lspci_output,
     read_firmware_node,
+    read_of_node,
     render_tree,
     select_tree,
 )
@@ -305,6 +306,60 @@ class PciTreeTests(unittest.TestCase):
             self.assertIsNone(read_firmware_node(devices[0]))
 
         read_sysfs_file.assert_not_called()
+
+    def test_of_node_is_not_read_on_non_linux_platforms(self):
+        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
+        with (
+            patch("pcitree.sys.platform", "darwin"),
+            patch(
+                "pcitree.read_sysfs_link",
+                side_effect=AssertionError("unexpected sysfs link read attempt"),
+            ) as read_link,
+        ):
+            self.assertIsNone(read_of_node(devices[0]))
+
+        read_link.assert_not_called()
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "sysfs is only available on Linux")
+    def test_of_node_returns_relative_devicetree_path(self):
+        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
+        with patch(
+            "pcitree.read_sysfs_link",
+            return_value=__import__("pathlib").Path("/sys/firmware/devicetree/base/soc/pci@0"),
+        ):
+            self.assertEqual(
+                read_of_node(devices[0]),
+                "/soc/pci@0",
+            )
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "sysfs is only available on Linux")
+    def test_of_node_discarded_if_outside_devicetree_base(self):
+        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
+        with patch("pcitree.read_sysfs_link", return_value=None):
+            self.assertIsNone(read_of_node(devices[0]))
+
+        with patch(
+            "pcitree.read_sysfs_link",
+            return_value=__import__("pathlib").Path("/sys/firmware/not-devicetree/whatever"),
+        ):
+            self.assertIsNone(read_of_node(devices[0]))
+
+        with (
+            patch("pcitree.read_firmware_node", return_value=None),
+            patch("pcitree.read_of_node", return_value=None),
+        ):
+            output = render_tree(devices, verbosity=2)
+        self.assertNotIn("Devicetree:", output)
+
+    def test_of_node_is_rendered_at_verbose_level(self):
+        devices = parse_lspci_output(DETAILS_SAMPLE, verbosity=2)
+        with (
+            patch("pcitree.read_firmware_node", return_value=None),
+            patch("pcitree.read_of_node", return_value="/soc/pci@0/pci@1"),
+        ):
+            output = render_tree(devices, verbosity=2)
+
+        self.assertIn("Devicetree: /soc/pci@0/pci@1", output)
 
     def test_verbose_cli_option(self):
         cases = (
