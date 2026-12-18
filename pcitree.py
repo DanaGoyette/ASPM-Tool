@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from typing import Callable
 
 geteuid:  Callable[[], int] | None = getattr(os, "geteuid", None)
-sys_platform: str = getattr(sys, "platform", None)
+sys_platform: str = getattr(sys, "platform")
 
 PROG_IF_VERBOSITY = 2 # Non-Windows only
 PROG_IF_INVALID_PLATFORMS = ['win32'] # pciutils on Windows uses emulated config space that returns prog-if 0
