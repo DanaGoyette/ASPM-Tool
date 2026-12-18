@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Simple L1 Substates inspector/writer for a single PCI device.
+"""Simple L1 PM Substates inspector/writer for a single PCI device.
 
 Usage:
   l1ss-tool.py -d 00:01.0
@@ -19,35 +19,34 @@ import time
 
 from collections import OrderedDict
 
+sys_platform = getattr(sys, 'platform')
+
 PCI_EXT_CAP_START = 0x100
 PCI_EXT_CAP_ID_L1SS = 0x001E
 PCI_CONFIG_SPACE_SIZE = 0x1000
 
-# Pad a number to match the length of the largest number in another variable
+POLICIES = {
+    "off":  0x00,
+    "l1.1": 0x0A,  # PCI-PM + ASPM L1.1
+    "l1.2": 0x0F,  # everything
+}
 
-def pad_number(num, max_num, pad_char='0'):
-    """
-    Pads num with pad_char so its length matches maxNum's length.
-    
-    Args:
-        num (int): The number to pad.
-        maxNum (int): The number whose length is the reference.
-        pad_char (str): The character to pad with (default '0').
-    
-    Returns:
-        str: The padded number as a string.
-    """
-    # Validate inputs
-    if not isinstance(num, int) or not isinstance(max_num, int):
-        raise ValueError("Both num and maxNum must be integers.")
-    if not isinstance(pad_char, str) or len(pad_char) != 1:
-        raise ValueError("pad_char must be a single character string.")
+CAP_AND_CTL_COMMON_NAMES = OrderedDict([
+    ('aspm_l1_1', 'ASPM L1.1'),
+    ('aspm_l1_2', 'ASPM L1.2'),
+    ('pci_pm_l1_1', 'PCI-PM L1.1'),
+    ('pci_pm_l1_2', 'PCI-PM L1.2'),
+])
 
-    # Determine target length from reference number
-    target_length = len(str(max_num))
-
-    # Format with padding
-    return str(num).zfill(target_length) if pad_char == '0' else str(num).rjust(target_length, pad_char)
+CAP_AND_CTL_STATE_DESCS = {
+    (None, None): None,
+    (None, False): 'Disabled',
+    (None, True): 'Enabled',
+    (False, False): None, # don't bother mentioning unsupported substates...
+    (False, True): 'Forced enabled (unsupported)', # ... unless it's set very weirdly
+    (True, False): 'Disabled',
+    (True, True): 'Enabled'
+}
 
 def parse_pci_address(addr):
     addr = addr.strip()
@@ -73,61 +72,64 @@ def run_lspci_raw(dev):
     out, _ = p.communicate()
     return out.decode()
 
-
 def parse_lspci_raw_to_bytes(raw_txt):
-    """Parse `lspci -xxxx` raw hex dump into a bytearray indexed by config offset."""
-    mem = {}
-    maxoff = 0
+    """Parse an lspci hex dump into a bytearray indexed by config offset."""
+    config = bytearray()
+
     for line in raw_txt.splitlines():
-        m = re.match(
+        match = re.match(
             r"^\s*([0-9a-fA-F]{1,3}):\s*((?:[0-9a-fA-F]{2}(?:\s+|$))+)\s*$",
             line,
         )
-        if not m:
+        if not match:
             continue
-        base = int(m.group(1), 16)
-        parts = m.group(2).strip().split()
-        for i, b in enumerate(parts):
-            mem[base + i] = int(b, 16)
-        maxoff = max(maxoff, base + len(parts))
-    if not mem:
-        return None
-    if len(mem) != maxoff:
-        raise ValueError("Raw PCI config dump has missing or overlapping bytes")
-    ba = bytearray(maxoff)
-    for i in range(maxoff):
-        ba[i] = mem.get(i, 0)
-    return ba
 
+        offset = int(match.group(1), 16)
+        data = bytes.fromhex(match.group(2))
 
-def find_l1ss_offset_from_raw(raw_txt):
+        if offset != len(config):
+            raise ValueError(
+                f"Unexpected PCI config offset 0x{offset:x}, "
+                f"expected 0x{len(config):x}"
+            )
+
+        config.extend(data)
+
+    return config if config else None
+
+def find_l1ss_offset_from_raw(raw_txt: str):
     """Find L1SS by walking the PCI Express extended capability list."""
-    if raw_txt is None:
-        raise ValueError("A raw PCI config dump is required to walk extended capabilities")
     config = parse_lspci_raw_to_bytes(raw_txt)
-    if config is None or len(config) < PCI_EXT_CAP_START + 4:
-        raise ValueError("Raw PCI config dump does not include extended capabilities")
+    if config is None:
+        raise ValueError("No PCI config data found")
+    if len(config) < 256:
+        raise ValueError("Incomplete PCI config dump")
+    if len(config) < PCI_EXT_CAP_START + 4:
+        raise ValueError("No extended PCI config data")
 
     offset = PCI_EXT_CAP_START
     visited = set()
-    while offset:
+
+    while offset:  # 0 marks the end of the extended capability list.
         if (
             offset < PCI_EXT_CAP_START
             or offset > PCI_CONFIG_SPACE_SIZE - 4
-            or offset % 4
+            or offset % 4  # not a multiple of 4
         ):
             raise ValueError(f"Invalid extended capability pointer: 0x{offset:x}")
         if offset in visited:
             raise ValueError(f"Extended capability list loops at 0x{offset:x}")
         if offset + 4 > len(config):
             raise ValueError(
-                f"Raw PCI config dump ends before capability at 0x{offset:x}"
+                f"Capability offset 0x{offset:x} is past the end of the config dump (0x{len(config)} bytes)"
             )
         visited.add(offset)
 
         header = int.from_bytes(config[offset:offset + 4], "little")
         if header & 0xFFFF == PCI_EXT_CAP_ID_L1SS:
             return offset
+
+        # Bits 31:20 of the capability header point to the next 4-byte-aligned header;
         offset = (header >> 20) & 0xFFF
 
     return None
@@ -160,40 +162,6 @@ def setpci_read(dev, offset, size='L'):
 
 def setpci_write(dev, offset, size, value):
     subprocess.check_call(["setpci", "-s", dev, f"{hex(offset)}.{size}={hex(value)}"])
-
-
-def pretty_print_l1ss_lspci(lspci_text, title='L1 Substates info from lspci -vv', indent='  '):
-    # Print textual lines from lspci about the L1Sub fields if present
-    print(f'{indent}{title}')
-    lines = lspci_text.splitlines()
-    last_line_num = len(lines)
-    for line_num, line in enumerate(lines, start=1):
-        if 'L1Sub' in line or 'L1 PM Substates' in line:
-            padded_num = pad_number(line_num, last_line_num)
-            print(f"{indent}  {padded_num}: {line.strip()}")
-
-POLICIES = {
-    "off":  0x00,
-    "l1.1": 0x0A,  # PCI-PM + ASPM L1.1
-    "l1.2": 0x0F,  # everything
-}
-
-CAP_AND_CTL_COMMON_NAMES = OrderedDict([
-    ('aspm_l1_1', 'ASPM L1.1'),
-    ('aspm_l1_2', 'ASPM L1.2'),
-    ('pci_pm_l1_1', 'PCI-PM L1.1'),
-    ('pci_pm_l1_2', 'PCI-PM L1.2'),
-])
-
-CAP_AND_CTL_STATE_DESCS = {
-    (None, None): None,
-    (None, False): 'Disabled',
-    (None, True): 'Enabled',
-    (False, False): None, # don't bother mentioning unsupported substates...
-    (False, True): 'Forced enabled (unsupported)', # ... unless it's set very weirdly
-    (True, False): 'Disabled',
-    (True, True): 'Enabled'
-}
 
 def parse_l1subcap(reg_val):
     return {
@@ -237,7 +205,7 @@ def pretty_print_l1subcap(cap_val, offset, indent='    '):
         if cap_info[key]:
             print(f"{indent}  {name}: Supported")
     if cap_info['l1_pm_substates']:
-        print(f"{indent}  L1 PM Substates: Supported")
+        print(f"{indent}  L1SS: Supported")
 
 def pretty_print_l1subctl1(ctl1_val, offset, cap_val=None, indent='    '):
     ctl1_info = parse_l1subctl1(ctl1_val)
@@ -245,7 +213,7 @@ def pretty_print_l1subctl1(ctl1_val, offset, cap_val=None, indent='    '):
     print(f"{indent}[0x{offset:x}] L1SUBCTL1=0x{ctl1_val:08x}")
     for key in CAP_AND_CTL_COMMON_NAMES.keys():
         state = CAP_AND_CTL_STATE_DESCS[(cap_info and cap_info[key], ctl1_info[key])]
-        name = CAP_AND_CTL_COMMON_NAMES[key] 
+        name = CAP_AND_CTL_COMMON_NAMES[key]
         if state:
             print(f"{indent}  {name}: {state}")
 
@@ -257,7 +225,15 @@ def pretty_print_l1subctl2(ctl2_val, offset, indent='    '):
     power_time = decode_t_power_on(power_val, power_scale) or '(unknown)'
     print(f"{indent}  Power On Value: {power_val}")
     print(f"{indent}  Power On Scale: {power_scale}")
-    print(f"{indent}  (Power On Time) {power_time} us")
+    print(f"{indent}  => Power On Time: {power_time} us")
+
+def pretty_print_l1ss_lspci(lspci_text, title='L1SS info from lspci -vv', indent='  '):
+    # Print textual lines from lspci about the L1Sub fields if present
+    print(f'{indent}{title}:')
+    lines = lspci_text.splitlines()
+    for line in lines:
+        if 'L1Sub' in line or 'L1 PM Substates' in line:
+            print(f"{indent}  > {line.strip()}")
 
 def read_regs_from_setpci(dev, offset):
     """Read L1SUBCAP, L1SUBCTL1, and L1SUBCTL2 registers using setpci."""
@@ -271,7 +247,7 @@ def read_regs_from_setpci(dev, offset):
 
 def pretty_print_l1ss_raw(offset, regs, indent='  '):
     """Print L1SUB registers nicely formatted."""
-    print(f"{indent}L1 Substates from registers: [0x{offset:x}]")
+    print(f"{indent}L1SS capability (0x{PCI_EXT_CAP_ID_L1SS:04x}) at 0x{offset:x}:")
     cap_off = offset + 0x04
     ctl1_off = offset + 0x08
     ctl2_off = offset + 0x0c
@@ -292,7 +268,7 @@ def pretty_print_l1ss_raw(offset, regs, indent='  '):
 def print_l1ss_status(offset, regs):
     cap_info = parse_l1subcap(regs['L1SUBCAP'])
     ctl_info = parse_l1subctl1(regs['L1SUBCTL1'])
-    print(f"  L1 PM Substates @ 0x{offset:x}")
+    print(f"  L1SS: capability at 0x{offset:x}")
     for key, name in CAP_AND_CTL_COMMON_NAMES.items():
         state = CAP_AND_CTL_STATE_DESCS[(cap_info[key], ctl_info[key])]
         print(f"    {name}: {state or 'Not supported'}")
@@ -359,31 +335,78 @@ def list_device_addresses():
     return addresses
 
 
-def inspect_device(busid, decoded_txt, raw_txt, verbose=False, offline_mode=False, on_error='exit'):
+def inspect_device(busid, decoded_txt, raw_txt, verbose=False, offline_mode=False, continue_on_error=False):
     """Inspect one device and print the same header/status details used for listing."""
-    device_line = next(
-        (line.strip() for line in decoded_txt.splitlines() if line.strip()),
-        busid,
-    )
+
+    has_cap_list = None
+    has_pcie_cap = False
+    access_denied = None
+
+    device_line = busid
+    for line in decoded_txt.splitlines():
+        stripped = line.strip()
+        if not line.startswith(("\t", " ")):
+            if re.match(r"^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]\b", stripped):
+                device_line = stripped
+
+        line = stripped
+
+        if line.startswith("Status:"):
+            if re.search(r"\bCap\+", line):
+                has_cap_list = True
+            elif re.search(r"\bCap-", line):
+                has_cap_list = False
+
+        elif line == "Capabilities: <access denied>":
+            access_denied = line
+
+        elif re.match(r"Capabilities: \[[0-9a-fA-F]+\] Express\b", line):
+            has_pcie_cap = True
     print(device_line)
 
+    no_hex = None
+    if raw_txt:
+        for line in raw_txt.splitlines():
+            if line.strip().startswith("WARNING: Cannot show hex-dump"):
+                no_hex = line.strip().removeprefix("WARNING: ")
+                break
+
+
+    offset = None
+    raw_parse_error = None
     try:
         offset = find_l1ss_offset_from_raw(raw_txt)
     except ValueError as e:
-        message = f'Could not locate L1 PM Substates capability: {e}'
-        if on_error == 'continue':
-            print(f'  {message}')
-            return None
-        print(message)
-        sys.exit(2)
+        raw_parse_error = f'{e}'
 
+    early_exit_message = ''
     if offset is None:
-        message = 'No L1 PM Substates extended capability (ID 0x001e) found.'
-        if on_error == 'continue':
+        if raw_parse_error is None:  # offset is also None
+            # Extended capability search completed without finding L1SS
+            message = "L1SS: Not supported"
+        elif no_hex:
+            message = f"L1SS: Unknown -- lspci: {no_hex}"
+            # If lspci couldn't read one device in this manner, it won't be able to read any others either.
+            early_exit_message = "Stopping device enumeration."
+        elif not has_cap_list:
+            message = "L1SS: Not applicable (no PCI capabilities)"
+        elif access_denied:
+            message = f"L1SS: Unknown -- lspci: {access_denied}"
+        elif has_cap_list and not has_pcie_cap:
+            message = "L1SS: Not applicable (no PCIe capability)"
+        else:
+            message = f"L1SS: Unknown -- {raw_parse_error}"
+
+        if early_exit_message and continue_on_error:
+            print(f'  {message}')
+            print(early_exit_message)
+            sys.exit(2)
+        elif continue_on_error:
             print(f'  {message}')
             return None
-        print(message)
-        sys.exit(1)
+        else:
+            print(message)
+            sys.exit(2)
 
     if offline_mode:
         regs = read_regs_from_raw(raw_txt, offset)
@@ -391,7 +414,7 @@ def inspect_device(busid, decoded_txt, raw_txt, verbose=False, offline_mode=Fals
         regs = read_regs_from_setpci(busid, offset)
     if regs is None:
         message = f'Could not read L1SS registers for {busid} at 0x{offset:x}.'
-        if on_error == 'continue':
+        if continue_on_error:
             print(f'  {message}')
             return None
         print(message)
@@ -410,7 +433,7 @@ def inspect_device(busid, decoded_txt, raw_txt, verbose=False, offline_mode=Fals
 
 
 def main():
-    parser = argparse.ArgumentParser(description='L1 Substates tool (single device)')
+    parser = argparse.ArgumentParser(description='L1 PM Substates tool')
     parser.add_argument('-d', '--device', help="PCI device (eg 0000:01:00.0 or 01:00.0)")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument('--write', action='store_true', help='Set the discovered L1SS control register')
@@ -442,7 +465,7 @@ def main():
             busid = f"{domain}:{devaddr}"
             decoded_txt = run_lspci_vv(busid)
             raw_txt = run_lspci_raw(busid)
-            inspect_device(busid, decoded_txt, raw_txt, args.verbose, on_error='continue')
+            inspect_device(busid, decoded_txt, raw_txt, args.verbose, continue_on_error=True)
         return
 
     if (args.write or args.trial) and not args.level:

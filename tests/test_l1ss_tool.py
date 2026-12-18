@@ -68,8 +68,8 @@ class L1SSToolTests(unittest.TestCase):
             l1ss_tool.find_l1ss_offset_from_raw(raw_dump(config))
 
     def test_requires_raw_config_space_for_capability_traversal(self):
-        with self.assertRaisesRegex(ValueError, "raw PCI config dump is required"):
-            l1ss_tool.find_l1ss_offset_from_raw(None)
+        with self.assertRaisesRegex(ValueError, "No PCI config data found"):
+            l1ss_tool.find_l1ss_offset_from_raw("")
 
     def test_status_includes_full_device_address(self):
         output = StringIO()
@@ -85,7 +85,7 @@ class L1SSToolTests(unittest.TestCase):
         self.assertEqual(
             output.getvalue().splitlines(),
             [
-                "  L1 PM Substates @ 0x200",
+                "  L1SS: capability at 0x200",
                 "    ASPM L1.1: Enabled",
                 "    ASPM L1.2: Disabled",
                 "    PCI-PM L1.1: Enabled",
@@ -114,7 +114,7 @@ class L1SSToolTests(unittest.TestCase):
 
         self.assertIn("Power On Value: 21", output.getvalue())
         self.assertIn("Power On Scale: 0", output.getvalue())
-        self.assertIn("(Power On Time) 42 us", output.getvalue())
+        self.assertIn("=> Power On Time: 42 us", output.getvalue())
 
     def test_cli_rejects_manual_register_offsets(self):
         error = StringIO()
@@ -149,10 +149,61 @@ class L1SSToolTests(unittest.TestCase):
                         with self.assertRaises(SystemExit) as exit_info:
                             l1ss_tool.main()
 
-        self.assertEqual(exit_info.exception.code, 1)
+        self.assertEqual(exit_info.exception.code, 2)
         self.assertIn(device_header, output.getvalue())
         self.assertNotIn(f"Device: {device_header}", output.getvalue())
-        self.assertIn("No L1 PM Substates extended capability", output.getvalue())
+        self.assertIn("L1SS: Not supported", output.getvalue())
+
+    def test_reports_windows_lspci_hex_dump_failure(self):
+        output = StringIO()
+        device_header = (
+            "0000:7b:00.0 USB controller: Advanced Micro Devices, Inc. "
+            "[AMD] Raphael/Granite Ridge USB 2.0 xHCI (prog-if 00 [UHCI])"
+        )
+        decoded = f"{device_header}\n"
+        raw = (
+            "7b:00.0 USB controller [0c03]: Advanced Micro Devices, Inc. "
+            "[AMD] Raphael/Granite Ridge USB 2.0 xHCI [1022:15b8]\n"
+            "WARNING: Cannot show hex-dump of the config space"
+        )
+
+        with redirect_stdout(output):
+            with self.assertRaises(SystemExit) as exit_info:
+                l1ss_tool.inspect_device("0000:7b:00.0", decoded, raw)
+
+        self.assertEqual(exit_info.exception.code, 2)
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                device_header,
+                "L1SS: Unknown -- lspci: Cannot show hex-dump of the config space",
+            ],
+        )
+
+    def test_reports_linux_lspci_access_denied_failure(self):
+        output = StringIO()
+        device_header = (
+            "0000:6e:00.0 Non-Volatile memory controller: "
+            "INNOGRIT Corporation NVMe SSD Controller IG5236 [RainierPC]"
+        )
+        decoded = (
+            f"{device_header}\n"
+            "Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast\n"
+            "Capabilities: <access denied>"
+        )
+
+        with redirect_stdout(output):
+            with self.assertRaises(SystemExit) as exit_info:
+                l1ss_tool.inspect_device("0000:6e:00.0", decoded, "")
+
+        self.assertEqual(exit_info.exception.code, 2)
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                device_header,
+                "L1SS: Unknown -- lspci: Capabilities: <access denied>",
+            ],
+        )
 
     def test_no_args_lists_all_devices_with_single_device_output(self):
         output = StringIO()

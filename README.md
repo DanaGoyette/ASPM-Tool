@@ -29,7 +29,7 @@ With `-v` (requires root for link info): `./pcitree.py -v`
 * Linux: Shows link speed/width and kernel driver in use
 * macOS: Shows link speed/width
 * FreeBSD: Shows link speed/width
-* Windows: Shows driver filename without path, 
+* Windows: Shows driver filename without path,
   e.g. `nvlddmkm.sys`
 
 With `-vv` (requires root for ASPM info): `./pcitree.py -vv`
@@ -137,7 +137,7 @@ To modify the registers on a device:
 ```
 
 ### Warning
-This tool is experimental and has received less testing than the other tools.
+This tool is experimental and has received less hardware testing than the other tools.
 
 Same warnings as ASPM-Tool, but in addition, some PCI devices can actually
 fall off the bus completely when L1SS settings are changed.
@@ -149,7 +149,7 @@ one device in a single invocation.
 # pciutils on Windows
 
 The pciutils package installed through WinGet has a path-resolution issue.
-When `lspci.exe` is launched through the symlink in WinGet's Links directory, 
+When `lspci.exe` is launched through the symlink in WinGet's Links directory,
 it fails to resolve its actual installation directory and cannot locate its
 supporting files such as `libpci3.dll` and `pci.ids`.
 
