@@ -9,6 +9,8 @@ MODULE_SPEC = importlib.util.spec_from_file_location(
     "aspm_tool",
     Path(__file__).parents[1] / "aspm-tool.py",
 )
+if MODULE_SPEC is None or MODULE_SPEC.loader is None:
+    raise RuntimeError("Could not load aspm-tool.py")
 aspm_tool = importlib.util.module_from_spec(MODULE_SPEC)
 sys.modules[MODULE_SPEC.name] = aspm_tool
 MODULE_SPEC.loader.exec_module(aspm_tool)

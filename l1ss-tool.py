@@ -2,12 +2,13 @@
 """Simple L1 Substates inspector/writer for a single PCI device.
 
 Usage:
-  l1ss-tool.py -d 00:01.0 --status
-  l1ss-tool.py -d 00:01.0 --write --level 1.1 --force
+  l1ss-tool.py -d 00:01.0
+  l1ss-tool.py -d 00:01.0 --write --level l1.1 --force
+  l1ss-tool.py -d 00:01.0 --restore l1ss-backup-....orig --force
 
-This tool only operates on one device and is conservative: writes require
-correct auto-detection of the mask and value. It backs up the original
-register value to the current directory before writing.
+The L1SS register offset is discovered by walking the PCIe extended-capability
+list. Writes are limited to supported L1SS control bits and require --force.
+The original control register value is backed up before writing.
 """
 import argparse
 import subprocess
@@ -17,6 +18,10 @@ import sys
 import time
 
 from collections import OrderedDict
+
+PCI_EXT_CAP_START = 0x100
+PCI_EXT_CAP_ID_L1SS = 0x001E
+PCI_CONFIG_SPACE_SIZE = 0x1000
 
 # Pad a number to match the length of the largest number in another variable
 
@@ -69,56 +74,63 @@ def run_lspci_raw(dev):
     return out.decode()
 
 
-def find_l1ss_offset(lspci_text, debug=False):
-    if debug: 
-        print('\n--- Debug: looking for L1 PM Substates line in decoded output ---')
-                
-    # look for a line like: Capabilities: [1fc v1] L1 PM Substates
-    first_match = None
-    lines = lspci_text.splitlines()
-    last_line_num = len(lines)
-    for line_num, line in enumerate(lines, start=1):
-        padded_num = pad_number(line_num, last_line_num)
-        match = re.search(r"(?:Capabilities:\s*)?\[([0-9a-fA-F]{1,4})(?:\s*v[0-9]+)?\].*L1 PM Substates", line)
-        if match:
-            if not first_match:
-                first_match = match
-            if debug:
-                print(f'> {padded_num}: {line}')
-            else:
-                break
-        else:
-            if debug: 
-                print(f'  {padded_num}: {line}')
-    if debug: 
-        print('--- end debug ---\n')
-    if first_match:
-        return int(first_match.group(1), 16)
-    return None
-
-
 def parse_lspci_raw_to_bytes(raw_txt):
     """Parse `lspci -xxxx` raw hex dump into a bytearray indexed by config offset."""
     mem = {}
     maxoff = 0
     for line in raw_txt.splitlines():
-        m = re.match(r"^\s*([0-9a-fA-F]{1,3}):\s*((?:[0-9a-fA-F]{2}\s+)+)", line)
+        m = re.match(
+            r"^\s*([0-9a-fA-F]{1,3}):\s*((?:[0-9a-fA-F]{2}(?:\s+|$))+)\s*$",
+            line,
+        )
         if not m:
             continue
         base = int(m.group(1), 16)
         parts = m.group(2).strip().split()
         for i, b in enumerate(parts):
-            try:
-                mem[base + i] = int(b, 16)
-            except Exception:
-                mem[base + i] = 0
+            mem[base + i] = int(b, 16)
         maxoff = max(maxoff, base + len(parts))
     if not mem:
         return None
+    if len(mem) != maxoff:
+        raise ValueError("Raw PCI config dump has missing or overlapping bytes")
     ba = bytearray(maxoff)
     for i in range(maxoff):
         ba[i] = mem.get(i, 0)
     return ba
+
+
+def find_l1ss_offset_from_raw(raw_txt):
+    """Find L1SS by walking the PCI Express extended capability list."""
+    if raw_txt is None:
+        raise ValueError("A raw PCI config dump is required to walk extended capabilities")
+    config = parse_lspci_raw_to_bytes(raw_txt)
+    if config is None or len(config) < PCI_EXT_CAP_START + 4:
+        raise ValueError("Raw PCI config dump does not include extended capabilities")
+
+    offset = PCI_EXT_CAP_START
+    visited = set()
+    while offset:
+        if (
+            offset < PCI_EXT_CAP_START
+            or offset > PCI_CONFIG_SPACE_SIZE - 4
+            or offset % 4
+        ):
+            raise ValueError(f"Invalid extended capability pointer: 0x{offset:x}")
+        if offset in visited:
+            raise ValueError(f"Extended capability list loops at 0x{offset:x}")
+        if offset + 4 > len(config):
+            raise ValueError(
+                f"Raw PCI config dump ends before capability at 0x{offset:x}"
+            )
+        visited.add(offset)
+
+        header = int.from_bytes(config[offset:offset + 4], "little")
+        if header & 0xFFFF == PCI_EXT_CAP_ID_L1SS:
+            return offset
+        offset = (header >> 20) & 0xFFF
+
+    return None
 
 
 def read_regs_from_raw(raw_txt, base):
@@ -281,6 +293,15 @@ def pretty_print_l1ss_raw(offset, regs):
         print(f"  L1SUBCTL2 @ 0x{ctl2_off:x}: (unknown)")
 
 
+def print_l1ss_status(offset, regs):
+    cap_info = parse_l1subcap(regs['L1SUBCAP'])
+    ctl_info = parse_l1subctl1(regs['L1SUBCTL1'])
+    print(f"  L1 PM Substates @ 0x{offset:x}")
+    for key, name in CAP_AND_CTL_COMMON_NAMES.items():
+        state = CAP_AND_CTL_STATE_DESCS[(cap_info[key], ctl_info[key])]
+        print(f"    {name}: {state or 'Not supported'}")
+
+
 def backup_register(dev, ctl_off):
     orig = setpci_read(dev, ctl_off, 'L')
     backup = os.path.join(os.getcwd(), f'l1ss-backup-{dev.replace(":","_")}-0x{ctl_off:x}.orig')
@@ -322,86 +343,43 @@ def default_l1ss_write_for_level(level):
     return 0x0F, POLICIES[level]
 
 
-def detect_bits_from_lspci(lspci_text):
-    """Decode the L1SubCtl1 state fields from lspci text.
-
-    The L1 PM Substates control register uses the low four bits of L1SubCtl1:
-      bit 0 = PCI-PM_L1.2
-      bit 1 = PCI-PM_L1.1
-      bit 2 = ASPM_L1.2
-      bit 3 = ASPM_L1.1
-
-    This function does not guess bit positions from the raw register value; it
-    maps each named flag in the lspci output to the canonical register bit.
-    Returns (mask, value, details_dict) or (None, None, details) if inconclusive.
-    """
-    ctl_line = None
-    for line in lspci_text.splitlines():
-        if 'L1SubCtl1:' in line or 'L1SubCtl:' in line:
-            ctl_line = line.strip()
-            break
-    details = {'line': ctl_line}
-    if not ctl_line:
-        return None, None, details
-
-    tokens = ['PCI-PM_L1.2', 'PCI-PM_L1.1', 'ASPM_L1.2', 'ASPM_L1.1']
-    bit_map = {
-        'PCI-PM_L1.2': 0,
-        'PCI-PM_L1.1': 1,
-        'ASPM_L1.2': 2,
-        'ASPM_L1.1': 3,
-    }
-
-    flags = {}
-    for token in tokens:
-        m = re.search(re.escape(token) + r'([+-])', ctl_line)
-        if m:
-            state = 1 if m.group(1) == '+' else 0
-            flags[token] = {'bit': bit_map[token], 'state': state}
-
-    details['flags'] = flags
-
-    mask = 0
-    value = 0
-    for token, info in flags.items():
-        bit = info['bit']
-        mask |= (1 << bit)
-        if info['state']:
-            value |= (1 << bit)
-
-    if not flags:
-        return None, None, details
-    return mask, value, details
-
-
 def main():
     parser = argparse.ArgumentParser(description='L1 Substates tool (single device)')
     parser.add_argument('-d', '--device', required=True, help="PCI device (eg 0000:01:00.0 or 01:00.0)")
-    parser.add_argument('--write', action='store_true', help='Write L1SS control register (requires offset/mask/value and --force)')
-    parser.add_argument('--offset', help='Hex offset of capability (e.g. 0x1fc)')
-    parser.add_argument('--force', action='store_true', help='Actually perform the write')
-    parser.add_argument('--trial', action='store_true', help='Temporarily set bits then restore after --wait seconds (allows trying without permanent change)')
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument('--write', action='store_true', help='Set the discovered L1SS control register')
+    actions.add_argument('--trial', action='store_true', help='Temporarily set L1SS bits then restore after --wait seconds')
+    actions.add_argument('--restore', help='Restore L1SS control bits from a backup file')
+    parser.add_argument('--force', action='store_true', help='Actually perform a write, trial, or restore')
     parser.add_argument('--wait', type=int, default=5, help='Seconds to wait in --trial mode before restoring (default 5)')
-    parser.add_argument('--level', choices=[None].extend(POLICIES.keys()), required=False, help='Which L1 substate(s) to enable up through')
-    parser.add_argument('--restore', help='Restore a backup file created by this tool (provide backup file path)')
-    parser.add_argument('--debug', action='store_true', help='Print debug info (show lspci output used)')
+    parser.add_argument('--level', choices=list(POLICIES), help='Which L1 substate(s) to enable up through')
+    parser.add_argument('-v', '--verbose', action='store_true', help='Verbose output (show lspci output used)')
     parser.add_argument('--lspci-file', help='Use a saved lspci -vv output file instead of running lspci')
     parser.add_argument('--lspci-raw-file', help='Use a saved lspci -xxxx raw output file instead of running lspci -xxxx')
     args = parser.parse_args()
 
+    if (args.write or args.trial) and not args.level:
+        parser.error('--write and --trial require --level')
+    if args.level and not (args.write or args.trial):
+        parser.error('--level requires --write or --trial')
+    if args.force and not (args.write or args.trial or args.restore):
+        parser.error('--force requires --write, --trial, or --restore')
+    if args.wait < 0:
+        parser.error('--wait must not be negative')
+
     domain, devaddr = parse_pci_address(args.device)
-    busid = f"{domain}:{devaddr}" if domain != '0000' else devaddr
+    busid = f"{domain}:{devaddr}"
 
     # Allow using saved lspci outputs for reproducible debugging/testing
     offline_mode = False
-    decoded_txt = None
+    decoded_txt = ''
     raw_txt = None
     if args.lspci_file:
         offline_mode = True
         try:
             with open(args.lspci_file, 'r', encoding='utf-8') as f:
                 decoded_txt = f.read()
-        except Exception as e:
+        except OSError as e:
             print(f'Failed to read lspci file: {e}')
             sys.exit(2)
     if args.lspci_raw_file:
@@ -412,7 +390,7 @@ def main():
         try:
             with open(args.lspci_raw_file, 'r', encoding='utf-8') as f:
                 raw_txt = f.read()
-        except Exception as e:
+        except OSError as e:
             print(f'Failed to read lspci raw file: {e}')
             sys.exit(2)
     if not offline_mode:
@@ -422,135 +400,101 @@ def main():
     if offline_mode:
         print('OFFLINE MODE: using saved lspci output; write/trial/restore disabled')
 
-    offset = None
-    if args.offset:
-        try:
-            offset = int(args.offset, 16)
-        except Exception:
-            print('Invalid --offset')
-            sys.exit(1)
-    else:
-        offset = find_l1ss_offset(decoded_txt, debug=args.debug)
+    device_line = next(
+        (line.strip() for line in decoded_txt.splitlines() if line.strip()),
+        busid,
+    )
+    print(device_line)
+
+    try:
+        offset = find_l1ss_offset_from_raw(raw_txt)
+    except ValueError as e:
+        print(f'Could not locate L1 PM Substates capability: {e}')
+        sys.exit(2)
 
     if offset is None:
-        print('Could not find L1 PM Substates capability in `lspci -vv` output.')
-        # If debug requested, show any nearby lines that mention L1, ASPM or related keywords
-        if args.debug:
-            print('Use --offset to specify the capability manually.')
-            print('\n--- Debug: lines mentioning L1/ASPM ---')
-            for i, line in enumerate(decoded_txt.splitlines(), start=1):
-                if 'L1' in line or 'ASPM' in line or 'L1Sub' in line or 'L1 PM Substates' in line:
-                    padded_num = pad_number(i, len(decoded_txt.splitlines()))
-                    print(f'> {padded_num}: {line}')
-            print('--- end debug ---\n')
-        sys.exit(0)
-
-    # decoded textual detection (needs ctl1 read if possible)
-    ctl1_off = offset + 0x08
-    ctl1_val_orig = None
-    
-    regs = None
-    if raw_txt:
-        # When offline,extract register values from the raw file (if provided)
-        regs = read_regs_from_raw(raw_txt, offset)
-        if regs and 'L1SUBCTL1' in regs:
-            ctl1_val_orig = regs['L1SUBCTL1']
-    if not offline_mode:
-        regs = read_regs_from_setpci(busid, offset)
-        
-    print("")
-    pretty_print_l1ss_lspci(decoded_txt)
-    print("")
-    pretty_print_l1ss_raw(offset, regs=regs)
-    print("")
-
-    ctl1_off = offset + 0x08
-    if not offline_mode:
-        ctl1_val_orig = setpci_read(busid, ctl1_off, 'L')
-
-    mask=None
-    val=None
-    (old_mask, old_val, info) = detect_bits_from_lspci(decoded_txt)
-    if old_mask is not None and old_val is not None:
-        print('Auto-detected mask/value from decoded lspci:')
-        print(f"  {info['line']}")
-        if ctl1_val_orig is None:
-            print(f"  ctl1=(unknown)")
-        else:
-            print(f"  ctl1=0x{ctl1_val_orig:08x}")
-        print(f"  mask=0x{old_mask:08x}"); 
-        print(f'   val=0x{old_val:08x}')
-        for (k,v) in info['flags'].items():
-            print(f"  ctl1[{v['bit']}] = {v['state']} ({k})")
-
-    if args.level:
-        mask, val = default_l1ss_write_for_level(args.level)
-    else:
-        # use existing level
-        mask = old_mask
-        val = old_val
-    if mask == 0:
-        print('Auto-detection failed from decoded lspci; cannot write')
+        print('No L1 PM Substates extended capability (ID 0x001e) found.')
         sys.exit(1)
+
+    ctl1_off = offset + 0x08
+    if offline_mode:
+        regs = read_regs_from_raw(raw_txt, offset)
+    else:
+        regs = read_regs_from_setpci(busid, offset)
+    if regs is None:
+        print(f'Could not read L1SS registers for {busid} at 0x{offset:x}.')
+        sys.exit(2)
+
+    ctl1_val_orig = regs['L1SUBCTL1']
+    print_l1ss_status(offset, regs)
+
+    if args.verbose:
+        print()
+        pretty_print_l1ss_lspci(decoded_txt)
+        print()
+        pretty_print_l1ss_raw(offset, regs=regs)
 
     if args.restore:
         if offline_mode:
-            print('Offline mode: cannot restore from backup file when using --lspci-file. Run on the target machine to perform restore.')
+            print('Offline mode: cannot restore from backup file. Run on the target machine instead.')
             return
         backup_file = args.restore
         if not os.path.exists(backup_file):
             print(f"Backup file not found: {backup_file}")
-            return
+            sys.exit(1)
         # read original value from backup
-        with open(backup_file, 'r') as f:
-            first = f.readline().strip()
+        try:
+            with open(backup_file, 'r', encoding='utf-8') as f:
+                first = f.readline().strip()
+        except OSError as e:
+            print(f"Failed to read backup file: {e}")
+            sys.exit(2)
         if not first:
             print(f"Backup file {backup_file} is empty")
-            return
+            sys.exit(1)
         try:
-            orig = int(first, 16) if first.startswith('0x') else int(first, 16)
-        except Exception:
+            orig = int(first, 16)
+        except ValueError:
             print(f"Cannot parse hex value from backup file: {first}")
+            sys.exit(1)
+        if not 0 <= orig <= 0xFFFFFFFF:
+            print("Backup value is outside the 32-bit register range")
+            sys.exit(1)
+        write_mask = regs['L1SUBCAP'] & 0x0F
+        new_ctl1_val = compute_new_value(ctl1_val_orig, write_mask, orig)
+        print(f"Restore L1SS control bits on {busid} from {backup_file}")
+        print(f"Planned L1SUBCTL1: 0x{new_ctl1_val:08x} (mask 0x{write_mask:08x})")
+        if not args.force:
+            print('Dry-run: use --force to actually perform the restore')
             return
-        # try to infer ctl offset from filename, otherwise use discovered offset
-        m = re.search(r'0x([0-9a-fA-F]+)', os.path.basename(backup_file))
-        if m:
-            try:
-                ctl_off = int(m.group(1), 16)
-            except Exception:
-                ctl_off = None
-        else:
-            if offset is None:
-                print("Cannot determine control offset; provide a backup filename containing 0x<offset> or rerun with --offset")
-                return
-            ctl_off = offset + 0x08
-        print(f"Restoring {hex(orig)} to {busid} @ 0x{ctl_off:x} from {backup_file}")
-        written_val = restore_register(busid, ctl_off, orig)
-        print(f"Readback after restore: 0x{written_val:08x}")
+        ok, written_val = perform_write_and_verify(busid, ctl1_off, new_ctl1_val)
+        if not ok:
+            print(f'Write mismatch (read 0x{written_val:08x})')
+            sys.exit(1)
+        print(f'Restore verified: 0x{written_val:08x}')
+        print_l1ss_status(offset, read_regs_from_setpci(busid, offset))
         return
 
     if args.trial or args.write:
-        ctl1_off = offset + 0x08
-        orig = ctl1_val_orig if offline_mode else backup_register(busid, ctl1_off)
-        try:
-            new_ctl1_val = compute_new_value(orig, mask, val)
-        except Exception:
-            raise
+        if offline_mode:
+            print('Offline mode: cannot perform write or trial when using --lspci-file. Run on the target machine instead.')
+            return
+        orig = backup_register(busid, ctl1_off)
+        mask, val = default_l1ss_write_for_level(args.level)
+        mask &= regs['L1SUBCAP'] & 0x0F
+        val &= mask
+        new_ctl1_val = compute_new_value(orig, mask, val)
         print(f'Original L1SUBCTL1 @ 0x{ctl1_off:x}: 0x{orig:08x}')
         print(f'Planned new value: 0x{new_ctl1_val:08x} (mask 0x{mask:x}, value 0x{val:x})')
         pretty_print_l1subctl1(new_ctl1_val, ctl1_off, cap_val=regs['L1SUBCAP'])
 
         action_desc = 'trial write' if args.trial else 'write'
-        if offline_mode:
-            print(f'Offline mode: cannot perform {action_desc} when using --lspci-file. Run on the target machine instead.')
-            return
         if not args.force:
             print(f'Dry-run: use --force to actually perform the {action_desc}')
             return
 
         print(f'Performing {action_desc}...')
         ok, written_val = perform_write_and_verify(busid, ctl1_off, new_ctl1_val)
-        pretty_print_l1ss_lspci(run_lspci_vv(busid), 'after write')
 
         if not ok:
             print(f'Write mismatch (read 0x{written_val:08x}), restoring original...')
@@ -560,6 +504,7 @@ def main():
             return
 
         print(f'Write verified: 0x{written_val:08x}')
+        print_l1ss_status(offset, read_regs_from_setpci(busid, offset))
 
         # For trial mode, wait then restore the original value regardless of success
         if args.trial:
@@ -572,7 +517,7 @@ def main():
                 print('Restoring original value...')
                 restored_val = restore_register(busid, ctl1_off, orig)
                 print(f'Readback after restore: 0x{restored_val:08x}')
-                pretty_print_l1ss_lspci(run_lspci_vv(busid), 'after restore')
+                print_l1ss_status(offset, read_regs_from_setpci(busid, offset))
 
 if __name__ == '__main__':
     main()
