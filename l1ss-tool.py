@@ -400,13 +400,13 @@ def inspect_device(busid, decoded_txt, raw_txt, verbose=False, offline_mode=Fals
         if early_exit_message and continue_on_error:
             print(f'  {message}')
             print(early_exit_message)
-            sys.exit(2)
+            sys.exit(1)
         elif continue_on_error:
             print(f'  {message}')
             return None
         else:
             print(message)
-            sys.exit(2)
+            sys.exit(1)
 
     if offline_mode:
         regs = read_regs_from_raw(raw_txt, offset)
@@ -418,7 +418,7 @@ def inspect_device(busid, decoded_txt, raw_txt, verbose=False, offline_mode=Fals
             print(f'  {message}')
             return None
         print(message)
-        sys.exit(2)
+        sys.exit(1)
 
     print_l1ss_status(offset, regs)
 
@@ -491,18 +491,17 @@ def main():
                 decoded_txt = f.read()
         except OSError as e:
             print(f'Failed to read lspci file: {e}')
-            sys.exit(2)
+            sys.exit(1)
     if args.lspci_raw_file:
         offline_mode = True
         if not args.lspci_file:
-            print('If specifying --lspci-raw-file, you must also specify --lspci-file.')
-            sys.exit(1)
+            parser.error('If specifying --lspci-raw-file, you must also specify --lspci-file.')
         try:
             with open(args.lspci_raw_file, 'r', encoding='utf-8') as f:
                 raw_txt = f.read()
         except OSError as e:
             print(f'Failed to read lspci raw file: {e}')
-            sys.exit(2)
+            sys.exit(1)
     if not offline_mode:
         decoded_txt = run_lspci_vv(busid)
         raw_txt = run_lspci_raw(busid)
@@ -538,7 +537,7 @@ def main():
                 first = f.readline().strip()
         except OSError as e:
             print(f"Failed to read backup file: {e}")
-            sys.exit(2)
+            sys.exit(1)
         if not first:
             print(f"Backup file {backup_file} is empty")
             sys.exit(1)

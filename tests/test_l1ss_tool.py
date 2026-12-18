@@ -149,7 +149,7 @@ class L1SSToolTests(unittest.TestCase):
                         with self.assertRaises(SystemExit) as exit_info:
                             l1ss_tool.main()
 
-        self.assertEqual(exit_info.exception.code, 2)
+        self.assertEqual(exit_info.exception.code, 1)
         self.assertIn(device_header, output.getvalue())
         self.assertNotIn(f"Device: {device_header}", output.getvalue())
         self.assertIn("L1SS: Not supported", output.getvalue())
@@ -171,7 +171,7 @@ class L1SSToolTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as exit_info:
                 l1ss_tool.inspect_device("0000:7b:00.0", decoded, raw)
 
-        self.assertEqual(exit_info.exception.code, 2)
+        self.assertEqual(exit_info.exception.code, 1)
         self.assertEqual(
             output.getvalue().splitlines(),
             [
@@ -196,7 +196,7 @@ class L1SSToolTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as exit_info:
                 l1ss_tool.inspect_device("0000:6e:00.0", decoded, "")
 
-        self.assertEqual(exit_info.exception.code, 2)
+        self.assertEqual(exit_info.exception.code, 1)
         self.assertEqual(
             output.getvalue().splitlines(),
             [
@@ -281,6 +281,33 @@ class L1SSToolTests(unittest.TestCase):
 
         self.assertEqual(exit_info.exception.code, 2)
         self.assertIn("--device is required for any action", error.getvalue())
+
+    def test_raw_file_requires_decoded_lspci_file(self):
+        error = StringIO()
+        with patch.object(
+            sys,
+            "argv",
+            ["l1ss-tool.py", "-d", "0000:00:06.0", "--lspci-raw-file", "raw.txt"],
+        ), redirect_stderr(error):
+            with self.assertRaises(SystemExit) as exit_info:
+                l1ss_tool.main()
+
+        self.assertEqual(exit_info.exception.code, 2)
+        self.assertIn("--lspci-file", error.getvalue())
+
+    def test_lspci_file_read_failure_is_runtime_error(self):
+        output = StringIO()
+        with patch.object(
+            sys,
+            "argv",
+            ["l1ss-tool.py", "-d", "0000:00:06.0", "--lspci-file", "missing.txt"],
+        ), patch("builtins.open", side_effect=OSError("read failed")):
+            with redirect_stdout(output):
+                with self.assertRaises(SystemExit) as exit_info:
+                    l1ss_tool.main()
+
+        self.assertEqual(exit_info.exception.code, 1)
+        self.assertIn("Failed to read lspci file", output.getvalue())
 
 
 if __name__ == "__main__":
