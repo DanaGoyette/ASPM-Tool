@@ -8,9 +8,8 @@ The utilities are standalone and can be used independently:
 
 - **pcitree.py**: Displays PCI device hierarchy and additional diagnostic
   information, with support for Linux, Windows, macOS, and FreeBSD.
-- **aspm-tool.py**: Inspects and modifies PCIe ASPM settings using `lspci`
-  and `setpci`.
-- **l1ss-tool.py**: Inspects and modifies PCIe L1 PM Substates settings.
+- **aspm-tool.py**: Inspects and modifies PCIe ASPM settings using `lspci` and `setpci`.
+- **l1ss-tool.py** (Experimental): Inspects and modifies L1 PM Substates.
 
 ## PCITree
 `pcitree.py` prints the PCI hierarchy from `lspci` output.
@@ -114,17 +113,38 @@ examples:
 	aspm-tool.py -d 00:08.1 -s disable
 ```
 
-## L1SS-Tool
+## L1SS-Tool (Experimental)
 `l1ss-tool.py` inspects PCIe L1 PM Substates and can set a named policy for a
 single device. It follows the PCIe extended-capability linked list to find the
 L1SS registers; register writes are limited to that discovered capability.
 Writes and restores are dry runs unless `--force` is supplied.
 
+To inspect all devices:
+```
+./l1ss-tool.py
+```
+
+To inspect a single device:
 ```
 ./l1ss-tool.py -d 0000:01:00.0
+```
+
+To modify the registers on a device:
+```
+./l1ss-tool.py -d 0000:01:00.0 --trial --level l1.1
 ./l1ss-tool.py -d 0000:01:00.0 --write --level l1.1
 ./l1ss-tool.py -d 0000:01:00.0 --restore l1ss-backup-....orig --force
 ```
+
+### Warning
+This tool is experimental and has received less testing than the other tools.
+
+Same warnings as ASPM-Tool, but in addition, some PCI devices can actually
+fall off the bus completely when L1SS settings are changed.
+
+For this reason, the tool does not have an option to automatically enable
+every mode a device claims to support, nor an option to act on more than
+one device in a single invocation.
 
 # pciutils on Windows
 
