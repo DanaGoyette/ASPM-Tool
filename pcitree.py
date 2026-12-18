@@ -271,7 +271,7 @@ def parse_lspci_output(output: str, verbosity: int) -> list[Device]:
 def render_tree(
     devices: list[Device],
     verbosity: int = 0,
-    omit_root_line_drawing: bool = False,
+    omitted_root_siblings: int = 0,
 ) -> str:
     devices_by_domain: dict[int, list[Device]] = defaultdict(list)
     for device in devices:
@@ -283,6 +283,11 @@ def render_tree(
         if output:
             output.append("")
         output.append(f"[{domain_id:04x}]")
+        if omitted_root_siblings:
+            noun = "device" if omitted_root_siblings == 1 else "devices"
+            output.append(
+                f"├──… ({omitted_root_siblings} other {noun} omitted)"
+            )
 
         by_path = {device.path: device for device in domain_devices}
         children: dict[tuple[str, ...] | None, list[Device]] = defaultdict(list)
@@ -290,35 +295,37 @@ def render_tree(
             parent = device.path[:-1]
             children[parent if parent in by_path else None].append(device)
 
+        omitted_ancestor_count = max(
+            (len(device.path) - 1 for device in children[None]),
+            default=0,
+        )
+        if omitted_ancestor_count:
+            noun = "ancestor" if omitted_ancestor_count == 1 else "ancestors"
+            output.append(f"… ({omitted_ancestor_count} {noun} omitted)")
+
         def append_branch(
             parent: tuple[str, ...] | None,
             prefix: str,
-            omit_line_drawing: bool = False,
         ) -> None:
             siblings = sorted(children[parent], key=lambda device: device.address)
             for index, device in enumerate(siblings):
                 last = index == len(siblings) - 1
                 child_prefix = prefix + (" " if last else "│") + " "
                 has_children = bool(children[device.path])
-                if omit_line_drawing:
-                    output.append(f"{device.address} {device.description}")
-                    detail_prefix = "   "
-                    child_prefix = ""
-                else:
-                    branch = "└" if last else "├"
-                    output.append(
-                        f"{prefix}{branch}"
-                        "─"
-                        f"{'┬' if has_children or device.has_bus_info else '─'}"
-                        f"{device.address} {device.description}"
-                    )
-                    detail_prefix = (
-                        prefix
-                        + ("│" if not last else " ")
-                        + " "
-                        + ("│" if has_children else " ")
-                        + "   "
-                    )
+                branch = "└" if last else "├"
+                output.append(
+                    f"{prefix}{branch}"
+                    "─"
+                    f"{'┬' if has_children or device.has_bus_info else '─'}"
+                    f"{device.address} {device.description}"
+                )
+                detail_prefix = (
+                    prefix
+                    + ("│" if not last else " ")
+                    + " "
+                    + ("│" if has_children else " ")
+                    + "   "
+                )
 
                 if device.driver is not None:
                     if verbosity >= DRIVER_NAME_VERBOSITY:
@@ -364,14 +371,14 @@ def render_tree(
                     next_device = siblings[index + 1]
                     next_has_children = bool(children[next_device.path])
                     if (
-                        has_children or
-                        next_has_children or
-                        device.has_bus_info or
-                        next_device.has_bus_info
+                        has_children
+                        or next_has_children
+                        or device.has_bus_info
+                        or next_device.has_bus_info
                     ):
-                        output.append("" if omit_line_drawing else "│")
+                        output.append("│")
 
-        append_branch(None, "", omit_line_drawing=omit_root_line_drawing)
+        append_branch(None, "")
 
     return "\n".join(output)
 
@@ -478,26 +485,41 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pcitree.py: lspci failed: {message}", file=sys.stderr)
         return 1
 
-    devices = parse_lspci_output(result.stdout, verbosity=args.verbose)
-    if not devices:
+    all_devices = parse_lspci_output(result.stdout, verbosity=args.verbose)
+    if not all_devices:
         print("pcitree.py: lspci returned no PCI devices", file=sys.stderr)
         return 1
 
+    devices = all_devices
+    omitted_root_siblings = 0
     address = args.upstream or args.downstream
     if address is not None:
         try:
             devices = select_tree(
-                devices, address, upstream=args.upstream is not None
+                all_devices, address, upstream=args.upstream is not None
             )
         except ValueError as error:
             print(f"pcitree.py: {error}", file=sys.stderr)
             return 1
+        selected_root_paths = {
+            (device.domain, device.path)
+            for device in devices
+            if len(device.path) == 1
+        }
+        if selected_root_paths:
+            selected_domains = {domain for domain, _ in selected_root_paths}
+            omitted_root_siblings = sum(
+                len(device.path) == 1
+                and device.domain in selected_domains
+                and (device.domain, device.path) not in selected_root_paths
+                for device in all_devices
+            )
 
     print(
         render_tree(
             devices,
             verbosity=args.verbose,
-            omit_root_line_drawing=address is not None,
+            omitted_root_siblings=omitted_root_siblings,
         )
     )
     return 0

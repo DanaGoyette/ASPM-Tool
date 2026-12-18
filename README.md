@@ -45,8 +45,18 @@ Use `--upstream` to show a device and its parents, or `--downstream` to show a
 device and its children. The selected device address may omit the PCI domain;
 if that address occurs in multiple domains, specify the domain explicitly.
 
-Filtered output is shown with the line-drawing originating from the top
-device, rather than from the domain.
+Filtered output retains the line-drawing from the PCI domain, including the
+branch marker on the selected top-level device. If the selected subtree omits
+its ancestors, an ellipsis marks the cut and the branch flows from it. The
+omitted ancestor count is included. When other root-level devices are omitted,
+they are shown as a sibling branch:
+
+```
+[0000]
+├──… (1 other device omitted)
+└─┬00:1b.0 PCI bridge
+  └──02:00.0 PCI bridge
+```
 
 ```
 ./pcitree.py --upstream 01:00.0
