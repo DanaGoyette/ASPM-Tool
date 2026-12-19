@@ -1,0 +1,45 @@
+[0000]
+├──00:01.0 Ethernet controller [0200]: Red Hat, Inc. Virtio network device [1af4:1000]
+│     Driver: virtio-pci
+│     IOMMU group: 0
+│     Devicetree: /pci@800000020000000/ethernet@1
+├──00:02.0 Multimedia audio controller [0401]: Intel Corporation 82801AA AC'97 Audio Controller [8086:2415] (rev 01)
+│     Driver: snd_intel8x0
+│     IOMMU group: 0
+│     Devicetree: /pci@800000020000000/sound@2
+├──00:03.0 USB controller [0c03]: Red Hat, Inc. QEMU XHCI Host Controller [1b36:000d] (rev 01) (prog-if 30 [XHCI])
+│     Driver: xhci_hcd
+│     IOMMU group: 0
+│     Devicetree: /pci@800000020000000/usb-xhci@3
+├──00:04.0 SCSI storage controller [0100]: Red Hat, Inc. Virtio SCSI [1af4:1004] (prog-if 00 [Vendor specific])
+│     Driver: virtio-pci
+│     IOMMU group: 0
+│     Devicetree: /pci@800000020000000/scsi@4
+├──00:05.0 Communication controller [0780]: Red Hat, Inc. Virtio console [1af4:1003]
+│     Driver: virtio-pci
+│     IOMMU group: 0
+│     Devicetree: /pci@800000020000000/communication-controller@5
+├──00:06.0 SCSI storage controller [0100]: Red Hat, Inc. Virtio block device [1af4:1001] (prog-if 00 [Vendor specific])
+│     Driver: virtio-pci
+│     IOMMU group: 0
+│     Devicetree: /pci@800000020000000/scsi@6
+├──00:07.0 Unclassified device [00ff]: Red Hat, Inc. Virtio memory balloon [1af4:1002]
+│     Driver: virtio-pci
+│     IOMMU group: 0
+│     Devicetree: /pci@800000020000000/legacy-device@7
+├──00:08.0 Unclassified device [00ff]: Red Hat, Inc. Virtio RNG [1af4:1005]
+│     Driver: virtio-pci
+│     IOMMU group: 0
+│     Devicetree: /pci@800000020000000/legacy-device@8
+├──00:09.0 Display controller [0380]: Red Hat, Inc. Virtio 1.0 GPU [1af4:1050] (rev 01)
+│     Driver: virtio-pci
+│     IOMMU group: 0
+│     Devicetree: /pci@800000020000000/display@9
+├──00:0a.0 Multimedia audio controller [0401]: Ensoniq ES1370 [AudioPCI] [1274:5000]
+│     Driver: snd_ens1370
+│     IOMMU group: 0
+│     Devicetree: /pci@800000020000000/sound@a
+└──00:0b.0 System peripheral [0880]: Intel Corporation 6300ESB Watchdog Timer [8086:25ab]
+      Driver: i6300ESB timer
+      IOMMU group: 0
+      Devicetree: /pci@800000020000000/system-peripheral@b

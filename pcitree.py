@@ -11,7 +11,7 @@ import sys
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -43,10 +43,10 @@ SPEED_WIDTH_RE = re.compile(
 ASPM_RE = re.compile(r"\bASPM\s+(Disabled|(?:L0s|L1)(?:\s+(?:L0s|L1))*)")
 IOMMU_GROUP_RE = re.compile(r"\bIOMMU group:\s*(\d+)\b")
 KERNEL_DRIVER_RE = re.compile(
-    r"^Kernel driver in use:\s*([A-Za-z0-9_.+-]+)\s*$"
+    r"^Kernel driver in use:\s*(.+)$"
 )
 WINDOWS_DRIVER_RE = re.compile(
-    r"^Driver in use:\s*([A-Za-z]:\\[^\r\n]+\\([A-Za-z0-9_.+-]+))\s*$",
+    r"^Driver in use:\s*([A-Za-z]:\\.+)$",
     re.IGNORECASE,
 )
 DRIVER_NAMES_TO_IGNORE = {"pcieport", "pci.sys"}
@@ -246,9 +246,12 @@ def _parse_device(
             if linux_match and linux_match.group(1) not in DRIVER_NAMES_TO_IGNORE:
                     driver = linux_match.group(1)
             windows_match = WINDOWS_DRIVER_RE.fullmatch(stripped)
-            if windows_match and windows_match.group(2) not in DRIVER_NAMES_TO_IGNORE:
-                    driver_path = windows_match.group(1)
-                    driver = windows_match.group(2)
+            if windows_match:
+                path = windows_match.group(1)
+                name = PureWindowsPath(path).name
+                if name not in DRIVER_NAMES_TO_IGNORE:
+                    driver_path = path
+                    driver = name
 
     if not supported_aspm:
         # Normally LnkCap and LnkCtl appear together. Fall back to
