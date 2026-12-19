@@ -20,7 +20,7 @@ This requires pciutils to be installed, specifically for `lspci`.
 * macOS: you can use homebrew, but `lspci` and the script need to be run as root regardless of verbosity level
   - Note: some devices have been seen to crash `lspci -PP` when connected.
 
-Increasing levels of verbosity (`-v` / `-vv`) add more information, depending on platform.
+Increasing levels of verbosity (`-v` / `-vv` / `-vvv`) add more information, depending on platform.
 
 With no verbosity (no `-v`): `./pcitree.py`
 * All: Prints the PCI tree only
@@ -35,11 +35,15 @@ With `-v` (requires root for link info): `./pcitree.py -v`
 With `-vv` (requires root for ASPM info): `./pcitree.py -vv`
 * Non-Windows: Shows PCI programming interface (prog-if) numbers and names on the device name line;
   for example, USB controllers may show `(prog-if 30 [XHCI])` or `(prog-if 40 [USB4 Host Interface])`
-* Linux:  Adds ASPM capability and state, IOMMU group, and firmware (ACPI) node name.
+* Linux:  Adds ASPM capability and state, IOMMU group, and firmware info (Devicetree path or abbreviated ACPI path)
 * macOS:  Adds ASPM capability and state
 * FreeBSD: Adds ASPM capability and state
 * Windows: Adds the full driver path,
   e.g. `C:\WINDOWS\System32\DriverStore\FileRepository\nv_dispi.inf_amd64_<hash>\nvlddmkm.sys`
+
+With `-vvv`:
+* Linux: Show the full ACPI path (`\_SB_.PCI0.…`) instead of just the last two dotted pieces
+* All other platforms: no change over `-vv`
 
 Use `--upstream` to show a device and its parents, or `--downstream` to show a
 device and its children. The selected device address may omit the PCI domain;

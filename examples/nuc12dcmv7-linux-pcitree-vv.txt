@@ -2,40 +2,40 @@
 ├──00:00.0 Host bridge [0600]: Intel Corporation 12th Gen Core Processor Host Bridge/DRAM Registers [8086:4668] (rev 02)
 │     Driver: ie31200_edac
 │     IOMMU group: 1
-│     ACPI: \_SB_.PC00.MC__
+│     ACPI: PC00.MC__
 ├──00:02.0 VGA compatible controller [0300]: Intel Corporation Alder Lake-S GT1 [UHD Graphics 770] [8086:4680] (rev 0c) (prog-if 00 [VGA controller])
 │     Driver: i915
 │     IOMMU group: 0
-│     ACPI: \_SB_.PC00.GFX0
+│     ACPI: PC00.GFX0
 │
 ├─┬00:06.0 PCI bridge [0604]: Intel Corporation 12th Gen Core Processor PCI Express x4 Controller #0 [8086:464d] (rev 02) (prog-if 00 [Normal decode])
 │ │   Link: Gen4 x4
 │ │   ASPM: L1+
 │ │   IOMMU group: 2
-│ │   ACPI: \_SB_.PC00.PEG0
+│ │   ACPI: PC00.PEG0
 │ └──01:00.0 Non-Volatile memory controller [0108]: INNOGRIT Corporation NVMe SSD Controller IG5236 [RainierPC] [1dbe:5236] (rev 01) (prog-if 02 [NVM Express])
 │       Driver: nvme
 │       Link: Gen4 x4
 │       ASPM: L1+
 │       IOMMU group: 12
-│       ACPI: \_SB_.PC00.PEG0.PEGP
+│       ACPI: PEG0.PEGP
 │
 ├──00:08.0 System peripheral [0880]: Intel Corporation 12th Gen Core Processor Gaussian & Neural Accelerator [8086:464f] (rev 02)
 │     IOMMU group: 3
-│     ACPI: \_SB_.PC00.GNA0
+│     ACPI: PC00.GNA0
 ├──00:14.0 USB controller [0c03]: Intel Corporation 600 Series Chipset Family USB 3.2 Gen 2x2 (20Gbs) XHCI Host Controller [8086:7ae0] (rev 11) (prog-if 30 [XHCI])
 │     Driver: xhci_hcd
 │     IOMMU group: 4
-│     ACPI: \_SB_.PC00.XHCI
+│     ACPI: PC00.XHCI
 ├──00:14.2 RAM memory [0500]: Intel Corporation 600 Series Chipset Family Shared SRAM [8086:7aa7] (rev 11)
 │     IOMMU group: 4
 ├──00:14.3 Network controller [0280]: Intel Corporation 600 Series Chipset Family CNVi Wi-Fi [8086:7af0] (rev 11)
 │     IOMMU group: 5
-│     ACPI: \_SB_.PC00.CNVW
+│     ACPI: PC00.CNVW
 ├──00:16.0 Communication controller [0780]: Intel Corporation 600 Series Chipset Family CSME HECI #1 [8086:7ae8] (rev 11)
 │     Driver: mei_me
 │     IOMMU group: 6
-│     ACPI: \_SB_.PC00.HECI
+│     ACPI: PC00.HECI
 ├──00:16.3 Serial controller [0700]: Intel Corporation 600 Series Chipset Family CSME Keyboard and Text (KT) Redirection [8086:7aeb] (rev 11) (prog-if 02 [16550])
 │     Driver: serial
 │     IOMMU group: 6
@@ -44,91 +44,91 @@
 │ │   Link: Gen3 x4 < Cap: Gen4 x4
 │ │   ASPM: L1+
 │ │   IOMMU group: 7
-│ │   ACPI: \_SB_.PC00.RP21
+│ │   ACPI: PC00.RP21
 │ └─┬02:00.0 PCI bridge [0604]: Intel Corporation Thunderbolt 4 Bridge [Maple Ridge 4C 2020] [8086:1136] (rev 02) (prog-if 00 [Normal decode])
 │   │   Link: Gen3 x4
 │   │   ASPM: L0s-, L1+
 │   │   IOMMU group: 13
-│   │   ACPI: \_SB_.PC00.RP21.PXSX
+│   │   ACPI: RP21.PXSX
 │   ├─┬03:00.0 PCI bridge [0604]: Intel Corporation Thunderbolt 4 Bridge [Maple Ridge 4C 2020] [8086:1136] (rev 02) (prog-if 00 [Normal decode])
 │   │ │   Link: Gen1 x4
 │   │ │   ASPM: L0s-, L1+
 │   │ │   IOMMU group: 14
-│   │ │   ACPI: \_SB_.PC00.RP21.PXSX.TBDH
+│   │ │   ACPI: PXSX.TBDH
 │   │ └──04:00.0 USB controller [0c03]: Intel Corporation Thunderbolt 4 NHI [Maple Ridge 4C 2020] [8086:1137] (prog-if 40 [USB4 Host Interface])
 │   │       Driver: thunderbolt
 │   │       Link: Gen1 x4
 │   │       ASPM: L1+
 │   │       IOMMU group: 18
-│   │       ACPI: \_SB_.PC00.RP21.PXSX.TBDH.NHI4
+│   │       ACPI: TBDH.NHI4
 │   ├─┬03:01.0 PCI bridge [0604]: Intel Corporation Thunderbolt 4 Bridge [Maple Ridge 4C 2020] [8086:1136] (rev 02) (prog-if 00 [Normal decode])
 │   │     Link: Gen1 x4
 │   │     ASPM: L1+
 │   │     IOMMU group: 15
-│   │     ACPI: \_SB_.PC00.RP21.PXSX.TBP1
+│   │     ACPI: PXSX.TBP1
 │   ├─┬03:02.0 PCI bridge [0604]: Intel Corporation Thunderbolt 4 Bridge [Maple Ridge 4C 2020] [8086:1136] (rev 02) (prog-if 00 [Normal decode])
 │   │ │   Link: Cap: Gen1 x4
 │   │ │   ASPM: L0s-, L1+
 │   │ │   IOMMU group: 16
-│   │ │   ACPI: \_SB_.PC00.RP21.PXSX.TBDU
+│   │ │   ACPI: PXSX.TBDU
 │   │ └──38:00.0 USB controller [0c03]: Intel Corporation Thunderbolt 4 USB Controller [Maple Ridge 4C 2020] [8086:1138] (prog-if 30 [XHCI])
 │   │       Driver: xhci_hcd
 │   │       Link: Gen1 x4
 │   │       ASPM: L1+
 │   │       IOMMU group: 19
-│   │       ACPI: \_SB_.PC00.RP21.PXSX.TBDU.XHCI
+│   │       ACPI: TBDU.XHCI
 │   └─┬03:03.0 PCI bridge [0604]: Intel Corporation Thunderbolt 4 Bridge [Maple Ridge 4C 2020] [8086:1136] (rev 02) (prog-if 00 [Normal decode])
 │         Link: Gen1 x4
 │         ASPM: L1+
 │         IOMMU group: 17
-│         ACPI: \_SB_.PC00.RP21.PXSX.TBP3
+│         ACPI: PXSX.TBP3
 │
 ├─┬00:1c.0 PCI bridge [0604]: Intel Corporation 600 Series Chipset Family PCIe Root Port #7 [8086:7abe] (rev 11) (prog-if 00 [Normal decode])
 │ │   Link: Gen2 x1 < Cap: Gen3 x1
 │ │   ASPM: L1+
 │ │   IOMMU group: 8
-│ │   ACPI: \_SB_.PC00.RP07
+│ │   ACPI: PC00.RP07
 │ └──6c:00.0 Ethernet controller [0200]: Intel Corporation Ethernet Controller I225-LM [8086:15f2] (rev 03)
 │       Link: Gen2 x1
 │       ASPM: L1+
 │       IOMMU group: 20
-│       ACPI: \_SB_.PC00.RP07.PXSX
+│       ACPI: RP07.PXSX
 │
 ├─┬00:1d.0 PCI bridge [0604]: Intel Corporation 600 Series Chipset Family PCIe Root Port #9 [8086:7ab0] (rev 11) (prog-if 00 [Normal decode])
 │ │   Link: Gen3 x2
 │ │   ASPM: L1+
 │ │   IOMMU group: 9
-│ │   ACPI: \_SB_.PC00.RP09
+│ │   ACPI: PC00.RP09
 │ └──6d:00.0 Ethernet controller [0200]: Aquantia Corp. AQC113C NBase-T/IEEE 802.3an Ethernet Controller [Marvell Scalable mGig] [1d6a:14c0] (rev 03)
 │       Driver: atlantic
 │       Link: Gen3 x2
 │       ASPM: L0s-, L1+
 │       IOMMU group: 21
-│       ACPI: \_SB_.PC00.RP09.PXSX
+│       ACPI: RP09.PXSX
 │
 ├─┬00:1d.4 PCI bridge [0604]: Intel Corporation 600 Series Chipset Family PCIe Root Port #13 [8086:7ab4] (rev 11) (prog-if 00 [Normal decode])
 │ │   Link: Gen4 x4
 │ │   ASPM: L1+
 │ │   IOMMU group: 10
-│ │   ACPI: \_SB_.PC00.RP13
+│ │   ACPI: PC00.RP13
 │ └──6e:00.0 Non-Volatile memory controller [0108]: INNOGRIT Corporation NVMe SSD Controller IG5236 [RainierPC] [1dbe:5236] (rev 01) (prog-if 02 [NVM Express])
 │       Driver: nvme
 │       Link: Gen4 x4
 │       ASPM: L1+
 │       IOMMU group: 22
-│       ACPI: \_SB_.PC00.RP13.PXSX
+│       ACPI: RP13.PXSX
 │
 ├──00:1f.0 ISA bridge [0601]: Intel Corporation W680 Chipset eSPI Controller [8086:7a88] (rev 11)
 │     IOMMU group: 11
-│     ACPI: \_SB_.PC00.LPCB
+│     ACPI: PC00.LPCB
 ├──00:1f.3 Audio device [0403]: Intel Corporation 600 Series Chipset Family HD Audio [8086:7ad0] (rev 11) (prog-if 00 [HDA compatible])
 │     Driver: snd_hda_intel
 │     IOMMU group: 11
-│     ACPI: \_SB_.PC00.HDAS
+│     ACPI: PC00.HDAS
 ├──00:1f.4 SMBus [0c05]: Intel Corporation 600 Series Chipset Family SMBus [8086:7aa3] (rev 11)
 │     Driver: i801_smbus
 │     IOMMU group: 11
-│     ACPI: \_SB_.PC00.SBUS
+│     ACPI: PC00.SBUS
 └──00:1f.5 Serial bus controller [0c80]: Intel Corporation 600 Series Chipset Family SPI (flash) Controller [8086:7aa4] (rev 11)
       Driver: intel-spi
       IOMMU group: 11

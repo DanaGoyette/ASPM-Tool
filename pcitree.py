@@ -30,6 +30,7 @@ LINK_VERBOSITY = 1 # Non-Windows only
 ASPM_VERBOSITY = 2 # Non-Windows only
 IOMMU_VERBOSITY = 2 # Linux only
 FIRMWARE_NODE_VERBOSITY = 2 # Linux only
+FULL_ACPI_PATH_VERBOSITY = 3 # Linux only
 
 ADDRESS_RE = re.compile(
     r"^(?:(?P<domain>[0-9a-fA-F]{4}):)?"
@@ -381,19 +382,21 @@ def render_tree(
                     if fw_node is not None:
                         if fw_node.startswith("\\_"):
                             fw_label = "ACPI"
-                            node_pieces = fw_node.split(".")
-                            if node_pieces and node_pieces[0] == '\\_SB_':
-                                node_pieces.pop(0)
-                            while len(node_pieces) > 2:
-                                node_pieces.pop(0)
-                            fw_node_abbrev = '.'.join(node_pieces)
+                            if verbosity >= FULL_ACPI_PATH_VERBOSITY:
+                                output.append(f"{detail_prefix}{fw_label}: {fw_node}")
+                            else:
+                                node_pieces = fw_node.split(".")
+                                if node_pieces and node_pieces[0] == '\\_SB_':
+                                    node_pieces.pop(0)
+                                while len(node_pieces) > 2:
+                                    node_pieces.pop(0)
+                                fw_node_abbrev = '.'.join(node_pieces)
+                                output.append(f"{detail_prefix}{fw_label}: {fw_node_abbrev}")
                         else:
                             fw_label = "Firmware node"
                             fw_node_abbrev = fw_node
-                        if verbosity >= 2:
                             output.append(f"{detail_prefix}{fw_label}: {fw_node}")
-                        else:
-                            output.append(f"{detail_prefix}{fw_label}: {fw_node_abbrev}")
+
                     of_node = read_of_node(device)
                     if of_node is not None:
                         output.append(f'{detail_prefix}Devicetree: {of_node}')
